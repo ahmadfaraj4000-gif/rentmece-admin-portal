@@ -37,6 +37,8 @@ try {
   browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL === 'chromium' ? undefined : process.env.PLAYWRIGHT_CHANNEL || 'chrome' });
   for (const viewport of [{ width: 1366, height: 768 }, { width: 800, height: 600 }, { width: 390, height: 720 }]) {
     const page = await browser.newPage({ viewport });
+    // Exercise the active synthetic rental regardless of the CI runner's date.
+    await page.clock.setFixedTime(new Date('2026-11-25T15:00:00Z'));
     const errors = [];
     page.on('pageerror', error => { errors.push(error.message); console.error('BROWSER:',error.message); });
     await page.goto('http://127.0.0.1:5197/' + folder.split('/').at(-1) + '/index.html');
