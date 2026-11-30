@@ -37,6 +37,8 @@ try {
   browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL === 'chromium' ? undefined : process.env.PLAYWRIGHT_CHANNEL || 'chrome' });
   for (const viewport of [{ width: 1366, height: 768 }, { width: 800, height: 600 }, { width: 390, height: 720 }]) {
     const page = await browser.newPage({ viewport });
+    // Exercise the active synthetic rental regardless of the CI runner's date.
+    await page.clock.setFixedTime(new Date('2026-11-25T15:00:00Z'));
     const errors = [];
     page.on('pageerror', error => { errors.push(error.message); console.error('BROWSER:',error.message); });
     await page.goto('http://127.0.0.1:5197/' + folder.split('/').at(-1) + '/index.html');
@@ -45,7 +47,7 @@ try {
     assert.equal(await page.getByLabel('When are the vehicles being exchanged?').inputValue(),'custom');
     const vehicle=page.locator('select[required]');
     await page.waitForFunction(()=>document.querySelector('option[value="replacement"]')?.textContent.includes('— Available'));
-    await time.fill('2026-11-25T12:00:00');
+    await time.fill('2026-11-25T12:00');
     await page.waitForFunction(()=>window.checks?.at(-1)?.p_from==='2026-11-25T17:00:00.000Z');
     await page.waitForFunction(()=>!document.querySelector('select[required]').disabled);
     const out=await page.getByLabel('Outgoing vehicle return odometer').boundingBox();
