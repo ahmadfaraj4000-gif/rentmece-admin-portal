@@ -9341,7 +9341,7 @@ function AdminRentalExtensionModal({ rental, onPreview, onApply, onCancel }) {
         {preview && <section ref={reviewRef} className="rental-amendment-preview" aria-live="polite"><strong>{revising ? 'Review revised extension' : 'Review extension'}</strong>
           <p>{formatEasternDateTime(preview.starts_at)} → {formatEasternDateTime(preview.ends_at)} · {preview.extension_days} billed day{preview.extension_days === 1 ? '' : 's'} at {money(preview.daily_rate)}/day{Number(preview.markup_percentage) > 0 ? ` plus the existing ${preview.markup_percentage}% age surcharge` : ''}</p>
           <div className="rental-amendment-ledger"><span>Previous unpaid balance <strong>{money(preview.previous_balance)}</strong></span><span>{revising ? 'Price adjustment, including tax' : 'Added dates, including tax'} <strong>{money(revising ? preview.total_delta : preview.extension_total)}</strong></span>{Number(preview.credit_due) > 0 && <span>Customer credit <strong>{money(preview.credit_due)}</strong></span>}<span>Total due after extension <strong>{money(preview.total_due)}</strong></span><span>Deposit held separately <strong>{money(preview.deposit_held)}</strong></span></div>
-          <p>Confirming updates the booked return and recalculates the balance immediately. Any customer credit is shown for a separate refund. Use Take Payment afterward. The customer must sign the updated agreement.</p>
+          <p>Confirming updates the booked return and recalculates the balance immediately. Any customer credit is shown for a separate refund. Use Take Payment afterward. {!revising && rental.agreement_signed && rental.agreement_version === AGREEMENT_VERSION ? "The existing signature carries forward to these agreed dates." : "The customer must sign the updated agreement."}</p>
         </section>}
         {error && <p role="alert" className="form-error">{error}</p>}
       </div>
@@ -10006,7 +10006,7 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
       {scope === 'agreement' && <>
         <div className={`admin-agreement-review-status ${agreementReviewed ? 'complete' : ''}`} role="status" aria-live="polite">
           {alreadySigned
-            ? 'This is the exact signed agreement stored with this rental.'
+            ? (displayedAgreement.startsWith('APPROVED EXTENSION ADDENDUM') ? 'The approved return appears in the extension addendum. The signature date is the original signing date.' : 'This is the exact signed agreement stored with this rental.')
             : agreementReviewed
               ? 'Full agreement reviewed. The acknowledgment and signature fields are unlocked below.'
               : <><span>“I Agree to the Terms” remains disabled until you scroll through the agreement to the bottom.</span><button type="button" className="agreement-skip-button" onClick={skipAgreementToEnd}>Skip to bottom and unlock “I Agree”</button></>}

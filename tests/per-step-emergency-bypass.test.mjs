@@ -49,8 +49,8 @@ test('eligible rentals expose the global emergency override', () => {
 });
 
 test('the in-office agreement uses the same canonical signed document as the customer portal', () => {
-  assert.equal(createHash('sha256').update(agreementSource).digest('hex'), '7efef62865d59dca2bc419dbe5a4965e843ce90a12272d2c82d003605082ab8b');
-  assert.match(agreementSource, /rentmect-master-v2026-11-23-speed-incidents/);
+  assert.equal(createHash('sha256').update(agreementSource).digest('hex'), '6cc8521dfdff87d5a4fa544a9ce7af057bda7e21a2d3ab0eacb68553f8d275c3');
+  assert.match(agreementSource, /rentmect-master-v2026-12-01-extensions/);
   assert.match(agreementSource, /MASTER VEHICLE RENTAL AGREEMENT/);
   assert.match(source, /import \{ AGREEMENT_TEXT, AGREEMENT_VERSION \} from '\.\/rentalAgreement'/);
   assert.match(source, /return `\$\{details\}\\n\$\{AGREEMENT_TEXT\}`/);
