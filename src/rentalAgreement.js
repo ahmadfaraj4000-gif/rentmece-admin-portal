@@ -1,4 +1,4 @@
-export const AGREEMENT_VERSION = 'rentmect-master-v2026-11-23-speed-incidents';
+export const AGREEMENT_VERSION = 'rentmect-master-v2026-12-01-extensions';
 
 export const AGREEMENT_TEXT = `RENTMECT
 MASTER VEHICLE RENTAL AGREEMENT
@@ -11,6 +11,7 @@ Renter acknowledges receipt of the Vehicle in good working order except as noted
 
 RENTAL TERM
 The Rental Period shall begin and end on the dates and times specified in the Rental Addendum.
+When you request or agree to a rental extension and Rent Me CT approves it, you accept the revised return date and time. Your existing signature on this agreement continues to apply to the rental through the approved return date and time. You do not need to sign again solely because of that extension.
 Same-day rentals are permitted subject to identity and license verification approval by Company.
 Failure to return the Vehicle at the agreed time may result in additional rental charges and may constitute unlawful retention of the Vehicle.
 

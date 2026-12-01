@@ -31,8 +31,12 @@ body{margin:0;background:#edf1ee}.rm-agreement{margin:20px auto}
 
 export function agreementMarkup(snapshot, signedAt) {
   const source = String(snapshot || '');
+  const extensionText = source.startsWith('APPROVED EXTENSION ADDENDUM\n') ? source.slice(0, source.indexOf('\n\n')) : '';
+  const original = extensionText ? source.slice(extensionText.length + 2) : source;
+  const extension = extensionText ? '<section><h3>Approved extension addendum</h3>' +
+    extensionText.split('\n').slice(1).map(line => '<p>' + escape(line) + '</p>').join('') + '</section>' : '';
   const signature = /Drawn Signature Image:\s*(data:image\/png;base64,[A-Za-z0-9+/=]+)/.exec(source)?.[1];
-  const lines = source.replace(/Drawn Signature Image:[ \t]*(?:data:image\/png;base64,[^\s]+|Pending)/g,'').split(/\r?\n/);
+  const lines = original.replace(/Drawn Signature Image:[ \t]*(?:data:image\/png;base64,[^\s]+|Pending)/g,'').split(/\r?\n/);
   const start = lines.findIndex(line => line.trim() === 'AUTO-FILLED RENTAL DETAILS');
   const end = lines.findIndex((line,i) => i > start && /^-{10,}$/.test(line.trim()));
   const details = start >= 0 && end > start ? lines.slice(start+1,end) : [];
@@ -84,7 +88,7 @@ export function agreementMarkup(snapshot, signedAt) {
     (signature ? '<img src="'+escape(signature)+'" alt="Electronic renter signature">' : '')+
     (signed ? '<p>'+escape(signer)+'</p>' : '')+(signedAt ? '<p>Signed '+escape(signedAt)+'</p>' : '')+'</section>' : '';
   return '<style>'+styles+'</style><article class="rm-agreement"><header class="rm-head"><img class="rm-logo" src="'+agreementLogo+'" alt="Rent Me CT"><h2 class="rm-title">Master Vehicle Rental Agreement</h2></header>'+
-    (groups.length ? '<h3>Rental details</h3>'+groups.join('') : '')+terms.join('')+signatureBlock+(record.length ? '<h3>Agreement record</h3><dl>'+record.join('')+'</dl>' : '')+'</article>';
+    extension+(groups.length ? (extensionText ? '<h3>Originally signed rental details</h3>' : '<h3>Rental details</h3>')+groups.join('') : '')+terms.join('')+signatureBlock+(record.length ? '<h3>Agreement record</h3><dl>'+record.join('')+'</dl>' : '')+'</article>';
 }
 
 export function agreementCopy(rental) {
