@@ -2497,6 +2497,12 @@ function App() {
   async function applyManualRentalDiscount(rental, form, idempotencyKey) {
     if (!requireStaffPermission('rental.discount', 'apply rental discounts')) return false;
     const request = additionalDiscountRequest(rental, form);
+    const { error: prepareError } = await supabase.rpc('admin_prepare_discount_change', {
+      p_rental_id: rental.id, p_request_id: idempotencyKey,
+      p_expected_discount: Number(rental.manual_discount_amount || 0),
+      p_undo_entry_id: form.entryId || null, p_reason: form.reason.trim(),
+    });
+    if (prepareError) throw prepareError;
     const { data, error } = await supabase.functions.invoke('stripe-web-hook', {
       body: {
         action: 'admin_apply_manual_discount',
@@ -2527,8 +2533,8 @@ function App() {
     const credit = Number(data?.amendment?.credit_amount || 0);
     if (credit > 0) {
       notify(`Discount saved. Customer credit due: ${money(credit)}. The captured payment was not rewritten.`, 'success');
-    } else if (form.mode === 'remove') {
-      notify('Manual discount removed and the unpaid reservation total was recalculated.', 'success');
+    } else if (form.mode === 'undo') {
+      notify(`Discount undone. Remaining rental discount: ${money(data.rental?.manual_discount_amount)}.`, 'success');
     } else {
       notify(`Manual discount saved. Reservation total is now ${money(data?.preview?.new_total || 0)}.`, 'success');
     }
@@ -10724,31 +10730,50 @@ function RentalPaymentRefundModal({ rental, sources = [], previousRefunds = [], 
   </div>;
 }
 
-function ManualRentalDiscountModal({ rental, onPreview, onApply, onCancel }) {
+async function loadCurrentDiscountEntries(rentalId) {
+  const { data, error } = await supabase.rpc('admin_current_discount_entries', { p_rental_id: rentalId });
+  if (error) throw error;
+  return data;
+}
+
+function ManualRentalDiscountModal({ rental, onPreview, onApply, onCancel, loadEntries = loadCurrentDiscountEntries }) {
   const currentTotal = Number(rental.rental_total || 0)
     + Number(rental.service_fee_total || 0)
     + Number(rental.tax_amount || 0)
     + Number(rental.security_deposit || 0);
   const hasManualDiscount = Number(rental.manual_discount_amount || 0) > 0;
-  const [form, setForm, clearDraft] = useTaskDraft(`AdditionalRentalDiscountModal:${rental.id}`, {
-    mode: 'fixed',
-    value: '',
-    reason: rental.manual_discount_reason || '',
-  }, ['mode', 'value', 'reason']);
+  const [draft, setForm, clearDraft] = useTaskDraft(`RentalDiscountAmount:${rental.id}`, {
+    mode: 'fixed', value: '',
+  }, ['mode', 'value']);
+  const [reason, setReason] = useState('');
+  const [entries, setEntries] = useState(null);
+  const [historyError, setHistoryError] = useState('');
+  const [entryId, setEntryId] = useState('');
+  const selected = entries?.find(entry => entry.entry_id === entryId);
+  const removing = Boolean(selected);
+  const form = removing ? { mode: 'undo', value: selected.amount, entryId, reason } : { ...draft, reason };
+  const lastRequest = useRef(null);
+  useEffect(() => {
+    let active = true;
+    if (hasManualDiscount) loadEntries(rental.id).then(rows => {
+      if (active) setEntries(rows);
+    }).catch(err => {
+      if (active) setHistoryError(err.message || 'Could not load discount entries.');
+    });
+    return () => { active = false; };
+  }, [loadEntries, rental.id, rental.manual_discount_amount]);
   const [preview, setPreview] = useState(null);
   const [previewing, setPreviewing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const removing = form.mode === 'remove';
   function close() {
     if (saving) return;
-    if (removing) clearDraft();
     onCancel();
   }
   const dialogRef = useDialogFocus(close);
   const numericValue = Number(form.value || 0);
 
-  const previewValid = manualDiscountPreviewMatches(preview, rental.id, form.mode, numericValue);
+  const previewValid = preview?.entryId === entryId && manualDiscountPreviewMatches(preview, rental.id, form.mode, numericValue);
 
   useEffect(() => {
     setPreview(null);
@@ -10763,7 +10788,7 @@ function ManualRentalDiscountModal({ rental, onPreview, onApply, onCancel }) {
       setError('');
       try {
         const next = await onPreview(rental, form);
-        if (active) setPreview(next);
+        if (active) setPreview({ ...next, entryId });
       } catch (previewError) {
         if (active) {
           setPreview(null);
@@ -10777,23 +10802,25 @@ function ManualRentalDiscountModal({ rental, onPreview, onApply, onCancel }) {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [form.mode, form.value, rental.id]);
+  }, [form.mode, form.value, entryId, rental.id, rental.manual_discount_amount]);
 
-  async function submit(event, mode = form.mode) {
+  async function submit(event) {
     event?.preventDefault?.();
     if (saving) return;
     if (form.reason.trim().length < 1) {
       setError('Enter a specific internal reason.');
       return;
     }
-    if (previewing || !manualDiscountPreviewMatches(preview, rental.id, mode, numericValue)) {
+    if (previewing || !previewValid) {
       setError('Wait for a valid total preview before saving.');
       return;
     }
     setSaving(true);
     setError('');
     try {
-      const saved = await onApply(rental, { ...form, mode, value: mode === 'remove' ? 0 : numericValue }, crypto.randomUUID());
+      const signature = JSON.stringify([form.mode, numericValue, entryId, reason.trim(), rental.manual_discount_amount]);
+      if (lastRequest.current?.signature !== signature) lastRequest.current = { signature, key: crypto.randomUUID() };
+      const saved = await onApply(rental, form, lastRequest.current.key);
       if (saved) { clearDraft(); onCancel(); }
     } catch (applyError) {
       setError(applyError.message || 'The discount could not be saved.');
@@ -10804,7 +10831,7 @@ function ManualRentalDiscountModal({ rental, onPreview, onApply, onCancel }) {
     <form ref={dialogRef} className="admin-modal manual-discount-modal" role="dialog" aria-modal="true" aria-labelledby={`manual-discount-title-${rental.id}`} onSubmit={submit}>
       <div className="admin-modal-header">
         <div>
-          <strong id={`manual-discount-title-${rental.id}`}>{removing ? 'Remove manual discount' : 'Add Manual Discount'}</strong>
+          <strong id={`manual-discount-title-${rental.id}`}>{removing ? 'Undo a discount' : 'Add Manual Discount'}</strong>
           <span>{rental.vehicles?.name || 'Vehicle'} • {rental.profiles?.full_name || rental.customer_name_snapshot || 'Customer'}</span>
         </div>
         <button type="button" className="admin-close-button" onClick={close} disabled={saving} aria-label="Close discount dialog"><X size={18}/></button>
@@ -10815,12 +10842,22 @@ function ManualRentalDiscountModal({ rental, onPreview, onApply, onCancel }) {
         <strong>{money(currentTotal)}</strong>
         {hasManualDiscount && <div className="discount-existing-row">
           <span>Current manual discount <b>{money(rental.manual_discount_amount)}</b></span>
-          {!removing && <button type="button" className="discount-remove-link" disabled={saving}
-            onClick={() => { setError(''); setForm(current => ({ ...current, mode: 'remove', value: '0', reason: '' })); }}>
-            Remove {money(rental.manual_discount_amount)} discount
-          </button>}
+          <label className="discount-entry-picker">
+            <span>Undo a discount</span>
+            <select value={entryId} disabled={saving || !entries?.length} onChange={event => {
+              setEntryId(event.target.value);
+              setReason('');
+              setError('');
+            }}>
+              <option value="">{historyError ? 'Entries unavailable' : !entries ? 'Loading entries…' : entries.length ? 'Choose an entry…' : 'No entries available'}</option>
+              {entries?.map(entry => <option key={entry.entry_id} value={entry.entry_id}>
+                {money(entry.amount)} · {new Date(entry.applied_at).toLocaleDateString('en-US', { timeZone: 'America/New_York' })} · {entry.adjusted_balance ? 'Prior adjusted balance · ' : ''}{entry.reason}
+              </option>)}
+            </select>
+          </label>
+          {historyError && <small role="alert">{historyError}</small>}
         </div>}
-        <small>{removing ? 'Review the new reservation total and enter a reason to remove this discount.' : hasManualDiscount ? 'The new discount is added to it before tax.' : 'The discount applies to the rental price before tax.'}</small>
+        <small>{removing ? 'Review the remaining discount and enter a reason for this correction.' : hasManualDiscount ? 'The new discount is added to it before tax.' : 'The discount applies to the rental price before tax.'}</small>
       </div>
 
       {!removing && <div className="manual-discount-mode" role="group" aria-label="Discount entry method">
@@ -10830,16 +10867,16 @@ function ManualRentalDiscountModal({ rental, onPreview, onApply, onCancel }) {
       </div>}
       {form.mode === 'target' && <p className="modal-hint">To request a $0 balance, click the amount field and press 0 once, even if it already shows 0.00. The preview includes tax, outstanding fees and any unpaid deposit after recorded payments. To forgive an additional charge, open the Charges tab and select Waive on that charge.</p>}
 
-      {form.mode !== 'remove' && <label className="modal-field">
+      {!removing && <label className="modal-field">
         <span>{form.mode === 'target' ? 'Desired balance due, including tax' : form.mode === 'percentage' ? 'Additional percentage off the current rental price' : 'Additional dollar amount off the rental price before tax'}</span>
         <div className="money-input-shell"><span>{form.mode === 'percentage' ? '%' : '$'}</span><MoneyInput aria-label={form.mode === 'target' ? 'Desired balance due, including tax' : 'Discount amount'} decimalMode={form.mode === 'percentage'} type="number" min={form.mode === 'target' ? '0' : '0.01'} max={form.mode === 'percentage' ? '100' : MONEY_MAX} step="0.01" inputMode="decimal" value={form.value} placeholder={form.mode === 'percentage' ? '10' : '50.00'} onFocus={(event) => event.target.select()} onChange={(event) => setForm((current) => ({ ...current, value: event.target.value }))} autoFocus required /></div>
       </label>}
 
       {previewing && <div className="manual-discount-preview loading">Calculating rental and CT tax…</div>}
       {previewValid && !previewing && <div className="manual-discount-preview" aria-live="polite">
-        <div><span>{removing ? 'Discount to remove' : 'Entered discount'}</span><strong>{form.mode === 'target' ? `Target balance: ${money(numericValue)}` : removing ? money(rental.manual_discount_amount) : form.mode === 'percentage' ? `${numericValue}% additional` : `${money(numericValue)} additional`}</strong></div>
+        <div><span>{removing ? 'Discount to undo' : 'Entered discount'}</span><strong>{form.mode === 'target' ? `Target balance: ${money(numericValue)}` : removing ? money(selected.amount) : form.mode === 'percentage' ? `${numericValue}% additional` : `${money(numericValue)} additional`}</strong></div>
         <div><span>Rental before manual discount</span><strong>{money(preview.pre_manual_discount_rental_total)}</strong></div>
-        <div className="discount"><span>Total rental discount</span><strong>−{money(preview.manual_discount_amount)}</strong></div>
+        <div className="discount"><span>{removing ? 'Remaining rental discount' : 'Total rental discount'}</span><strong>−{money(preview.manual_discount_amount)}</strong></div>
         <div><span>Recalculated CT tax</span><strong>{money(preview.tax_amount)}</strong></div>
         <div><span>Refundable deposit (unchanged)</span><strong>{money(preview.security_deposit)}</strong></div>
         <div className="total"><span>New reservation total</span><strong>{money(preview.new_total)}</strong></div>
@@ -10856,7 +10893,7 @@ function ManualRentalDiscountModal({ rental, onPreview, onApply, onCancel }) {
 
       <label className="modal-field">
         <span>Internal reason</span>
-        <textarea maxLength="500" value={form.reason} onChange={(event) => setForm((current) => ({ ...current, reason: limitText(event.target.value, 500) }))} placeholder="Example: Cash price approved by manager for this reservation." required />
+        <textarea maxLength="500" value={reason} onChange={event => setReason(limitText(event.target.value, 500))} placeholder={removing ? "Why are you undoing this discount?" : "Why are you applying this discount?"} required />
       </label>
       <small className="modal-hint">The reason, administrator, old total, and new total are written to rental history. The customer sees the discount amount, not this internal note.</small>
       {error && <small className="form-error" role="alert">{error}</small>}
@@ -10864,7 +10901,7 @@ function ManualRentalDiscountModal({ rental, onPreview, onApply, onCancel }) {
       <div className="modal-actions">
         <button type="button" className="discount-cancel" onClick={close} disabled={saving}>Cancel</button>
         <button type="submit" className={removing ? 'discount-confirm-remove' : 'approve'} disabled={saving || previewing || !previewValid || form.reason.trim().length < 1}>
-          {saving ? 'Saving…' : removing ? `Confirm removal of ${money(rental.manual_discount_amount)}` : 'Apply Discount'}
+          {saving ? 'Saving…' : removing ? `Undo ${money(selected.amount)} discount` : 'Apply Discount'}
         </button>
       </div>
     </form>

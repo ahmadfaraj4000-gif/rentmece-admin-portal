@@ -10274,3 +10274,18 @@ input[type="radio"] {
 }
 .manual-discount-modal .discount-confirm-remove:disabled { opacity: .5; }
 .manual-discount-modal > .modal-field > span { color: #31483c !important; }
+
+.manual-discount-current .discount-existing-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.discount-entry-picker {
+  display: grid;
+  gap: 4px;
+  color: #304239;
+}
+.discount-entry-picker select {
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
