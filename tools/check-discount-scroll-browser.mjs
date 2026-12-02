@@ -38,6 +38,23 @@ try {
     const dialog=page.getByRole('dialog');
     await dialog.waitFor();
     await page.getByRole('button',{name:'Desired balance due',exact:true}).click();
+    const hints = dialog.locator('.modal-hint');
+    assert.equal(await hints.count(), 2);
+    for (const hint of await hints.all()) {
+      const layout = await hint.evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        const dialog = el.closest('[role="dialog"]').getBoundingClientRect();
+        const style = getComputedStyle(el);
+        return {
+          color: style.color, size: parseFloat(style.fontSize),
+          left: rect.left - dialog.left, right: dialog.right - rect.right,
+          gapAbove: rect.top - el.previousElementSibling.getBoundingClientRect().bottom,
+        };
+      });
+      assert.equal(layout.color, 'rgb(48, 66, 57)');
+      assert.ok(layout.size >= 15 && layout.left >= 20 && layout.right >= 20 && layout.gapAbove >= 12,
+        'Discount instructions need readable text and space around each note: ' + JSON.stringify(layout));
+    }
     await page.getByLabel('Desired balance due, including tax',{exact:true}).fill('650');
     await page.getByText('New balance due',{exact:true}).waitFor();
     assert.ok(await page.locator('.manual-discount-preview').innerText().then(t=>t.includes('$650.00')));

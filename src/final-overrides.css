@@ -3378,6 +3378,14 @@ input[type="radio"] {
   margin-right: 20px;
 }
 
+.manual-discount-modal > .modal-hint {
+  display: block;
+  margin: 12px 20px 0;
+  color: #304239;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
 .manual-discount-current {
   display: grid;
   grid-template-columns: 1fr auto;
