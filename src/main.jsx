@@ -1,3 +1,4 @@
+import { ContactTutorial, TutorialLink } from './ContactTutorial.jsx';
 import { canViewRevenue as canViewFinancialSummaryForEmail } from './lib/paymentRevenue.js';
 import { AccountantExport } from './AccountantExport.jsx';
 import { agreementCopy, agreementMarkup, taxRateSuffix } from './lib/agreementCopy.js';
@@ -4481,7 +4482,9 @@ function App() {
           <div className="admin-header-copy"><p className="eyebrow">Operations Center</p><h1>{tabTitle(activeTab)}</h1><span>{session.user.email}</span></div>
           <div className="header-actions">
             {canUsePermission('booking.create') && <button type="button" className="primary-btn" onClick={() => selectAdminTab('new-booking')}><CalendarClock size={17}/> New Booking</button>}
-            {isMobileAdminNav ? <MobileAdminQuickLinks/> : <AdminQuickLinks/>}
+            <ContactTutorial key={session.user.id} userId={session.user.id} announce={canUsePermission('communications.send')}>
+              {openTutorial => isMobileAdminNav ? <MobileAdminQuickLinks onTutorial={openTutorial}/> : <AdminQuickLinks onTutorial={openTutorial}/>}
+            </ContactTutorial>
             <button type="button" onClick={() => { if (activeTab === 'rentals') performanceTelemetry.intent(rentalFilter === 'archive' ? 'rental_archive' : 'rental_list', 'refresh'); if (activeTab === 'payments') performanceTelemetry.intent('payment_totals', 'refresh'); loadAllData({ silent: true }); }} className="secondary-btn" disabled={dataHealth.refreshing}>{dataHealth.refreshing ? 'Refreshing…' : 'Refresh'}</button>
           </div>
         </header>
@@ -7797,10 +7800,16 @@ function ManualBooking({ manualBookingForm, setManualBookingForm, profiles, cust
   </section>;
 }
 
-function AdminQuickLinks() {
+function AdminQuickLinks({ onTutorial }) {
   return <details className="admin-quick-links">
     <summary><ExternalLink size={16}/><span>Quick Links</span><ChevronDown className="quick-links-chevron" size={16}/></summary>
     <div className="quick-links-dropdown">
+      <section><h4>Staff guides</h4><TutorialLink onClick={event => {
+        const menu = event.currentTarget.closest('details');
+        menu.open = false;
+        menu.querySelector('summary').focus();
+        onTutorial();
+      }}/></section>
       {ADMIN_QUICK_LINK_GROUPS.map((group) => <section key={group.label}>
         <h4>{group.label}</h4>
         <div>{group.links.map((link) => <a key={`${group.label}-${link.label}`} href={link.href} target="_blank" rel="noopener noreferrer"><span>{link.label}</span><ExternalLink size={14}/></a>)}</div>
@@ -7809,7 +7818,7 @@ function AdminQuickLinks() {
   </details>;
 }
 
-function MobileAdminQuickLinks() {
+function MobileAdminQuickLinks({ onTutorial }) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef(null);
   const closeRef = useRef(null);
@@ -7866,6 +7875,11 @@ function MobileAdminQuickLinks() {
         <button ref={closeRef} className="admin-close-button" type="button" aria-label="Close Quick Links" onClick={closeSheet}><X size={22}/></button>
       </header>
       <div className="mobile-quick-links-content">
+        <section><h3>Staff guides</h3><TutorialLink onClick={() => {
+          setOpen(false);
+          triggerRef.current?.focus();
+          onTutorial();
+        }}/></section>
         {ADMIN_QUICK_LINK_GROUPS.map((group) => <section key={group.label}>
           <h3>{group.label}</h3>
           <div>{group.links.map((link) => <a key={`${group.label}-${link.label}`} href={link.href} target="_blank" rel="noopener noreferrer" onClick={closeSheet}><span>{link.label}</span><ExternalLink size={18}/></a>)}</div>
