@@ -1,42 +1,24 @@
 dialog.contact-tutorial {
-  position: fixed;
-  inset: 0;
   box-sizing: border-box;
-  width: min(32rem, calc(100vw - 24px));
-  max-height: calc(100dvh - 32px);
+  width: min(900px, calc(100vw - 24px));
+  height: min(860px, calc(100dvh - 24px));
+  max-height: none;
+  max-width: none;
   margin: auto;
   padding: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
+  overflow: hidden;
   border: 1px solid #c8dacf;
-  border-radius: 18px;
-  background: #fff;
+  border-radius: 16px;
+  background: #edf3ef;
   color: #173227;
-  box-shadow: 0 24px 76px #122f2540;
-  text-align: left;
 }
+.contact-tutorial[open] { display: flex; flex-direction: column; }
 .contact-tutorial::backdrop { background: rgb(10 29 21 / 58%); }
-.tutorial-content { padding: clamp(20px, 5vw, 32px); }
-.tutorial-meta, .tutorial-footer, .tutorial-footer div, .tutorial-title, .tutorial-progress { display: flex; align-items: center; }
-.tutorial-meta, .tutorial-footer { justify-content: space-between; gap: 10px; }
-.tutorial-meta { color: #486655; font-size: .83rem; font-weight: 650; }
-.tutorial-progress { gap: 6px; margin: 10px 0 26px; }
-.tutorial-progress i { flex: 1; height: 3px; background: #e2ebe6; border-radius: 3px; }
-.tutorial-progress .filled { background: #23754f; }
-.tutorial-title { gap: 12px; }
-.tutorial-title svg { flex: none; color: #23754f; }
-.tutorial-title h2 { margin: 0; color: #173227; font-size: clamp(21px, 4vw, 26px); line-height: 1.2; }
-.tutorial-title h2:focus { outline: 0; }
-.tutorial-content ol { margin: 24px 0 0; padding-left: 23px; }
-.tutorial-content li { padding-left: 5px; }
-.tutorial-content li + li { margin-top: 18px; }
-.tutorial-content li::marker { color: #387055; font-weight: 700; }
-.tutorial-content strong { font-size: .97rem; }
-.tutorial-content p { margin: 4px 0 0; color: #496053; font-size: .92rem; line-height: 1.5; }
-.tutorial-footer { position: sticky; bottom: 0; padding: 12px clamp(12px, 4vw, 24px); background: #f6f9f7; border-top: 1px solid #dce6df; }
-.tutorial-footer div { gap: 4px; }
-.tutorial-footer button, .contact-tutorial-link { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 8px; background: transparent; color: #345a46; cursor: pointer; font: inherit; font-size: .89rem; font-weight: 700; }
-.tutorial-footer button:hover, button.contact-tutorial-link:hover { background: #e2eee6; }
-.tutorial-footer .tutorial-next { background: #185938; color: #fff; padding-inline: 18px; }
-.tutorial-footer .tutorial-next:hover { background: #11452b; }
-button.contact-tutorial-link { width: 100%; justify-content: flex-start; background: #f2f7f4; }
+.contact-tutorial > header { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 16px; background: #fff; border-bottom: 1px solid #d9e5de; }
+.contact-tutorial iframe { display: block; flex: 1; min-height: 0; width: 100%; border: 0; }
+.contact-tutorial header button, button.contact-tutorial-link { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 8px; background: transparent; color: #345a46; font: inherit; font-weight: 700; cursor: pointer; }
+button.contact-tutorial-link { width: 100%; background: #f2f7f4; }
+.contact-tutorial header button:hover, button.contact-tutorial-link:hover { background: #e2eee6; }
+@media(max-width: 600px) {
+  dialog.contact-tutorial { width: 100vw; height: 100dvh; border: none; border-radius: 0; }
+}
