@@ -8,6 +8,11 @@ export function manualDiscountPreviewMatches(preview, rentalId, mode, value) {
 export function additionalDiscountRequest(rental, form) {
   if (form.mode === 'remove') return { mode: 'remove', value: 0 };
   const value = Number(form.value);
+  if (form.mode === 'undo') {
+    const remaining = Math.round((Number(rental.manual_discount_amount || 0) - value) * 100) / 100;
+    if (!form.entryId || !Number.isFinite(remaining) || value <= 0 || remaining < 0) throw new Error('Choose a current discount entry.');
+    return remaining === 0 ? { mode: 'remove', value: 0 } : { mode: 'fixed', value: remaining };
+  }
   if (form.mode === 'target') {
     if (form.value === '' || !Number.isFinite(value) || value < 0) throw new Error('Enter a valid desired balance.');
     return { mode: 'target', value };
