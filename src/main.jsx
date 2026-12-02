@@ -10828,7 +10828,7 @@ function ManualRentalDiscountModal({ rental, onPreview, onApply, onCancel }) {
         <button type="button" className={form.mode === 'percentage' ? 'active' : ''} onClick={() => setForm((current) => ({ ...current, mode: 'percentage', value: '' }))}>Percentage off</button>
         <button type="button" className={form.mode === 'target' ? 'active' : ''} onClick={() => setForm(current => ({ ...current, mode: 'target', value: '' }))}>Desired balance due</button>
       </div>}
-      {form.mode === 'target' && <p className="modal-hint">Enter the total you want the client to owe, including tax, unpaid deposit and additional charges, after recorded payments. We calculate the rental discount; the deposit and separate charges stay unchanged.</p>}
+      {form.mode === 'target' && <p className="modal-hint">To request a $0 balance, click the amount field and press 0 once, even if it already shows 0.00. The preview includes tax, outstanding fees and any unpaid deposit after recorded payments. To forgive an additional charge, open the Charges tab and select Waive on that charge.</p>}
 
       {form.mode !== 'remove' && <label className="modal-field">
         <span>{form.mode === 'target' ? 'Desired balance due, including tax' : form.mode === 'percentage' ? 'Additional percentage off the current rental price' : 'Additional dollar amount off the rental price before tax'}</span>
