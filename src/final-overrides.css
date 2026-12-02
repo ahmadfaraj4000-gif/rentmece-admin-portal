@@ -10312,3 +10312,12 @@ input[type="radio"] {
 .paper-agreement-fields { display: grid; gap: .85rem; padding: .25rem 1rem 1rem; }
 .paper-agreement-fields input, .paper-agreement-fields select { width: 100%; min-width: 0; }
 .paper-agreement-fields button { justify-self: start; }
+
+.contact-custom-body, .contact-consent-panel { display: grid; gap: .55rem; }
+.contact-custom-body textarea { width: 100%; min-width: 0; resize: vertical; }
+.contact-consent-panel { padding: .85rem; border: 1px solid #d2ddd6; border-radius: 8px; }
+.contact-consent-panel summary { cursor: pointer; font-weight: 600; }
+.contact-consent-panel label { display: flex; align-items: baseline; gap: .6rem; }
+.contact-consent-panel input[type=checkbox] { width: auto; }
+.contact-consent-panel button { margin-top: .6rem; }
+.customer-contact-modal .contact-preview iframe { width: 100%; height: 245px; border: 0; background: white; }

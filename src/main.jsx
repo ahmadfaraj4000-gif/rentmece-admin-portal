@@ -676,7 +676,7 @@ function App() {
     existingFirstName: '',
     existingLastName: '',
     existingDateOfBirth: '',
-    existingPhone: '',
+    existingPhone: '', smsConsent:false,
     firstName: '',
     lastName: '',
     email: '',
@@ -3843,6 +3843,7 @@ function App() {
         customerFullName: manualBookingForm.customerMode === 'existing' && !selectedExistingCustomer?.full_name?.trim()
           ? joinLegalName(manualBookingForm.existingFirstName, manualBookingForm.existingLastName)
           : undefined,
+        smsConsent: manualBookingForm.smsConsent === true,
         customerDateOfBirth: manualBookingForm.existingDateOfBirth || undefined,
         customerPhone: manualBookingForm.customerMode === 'existing' ? manualBookingForm.existingPhone.trim() : undefined,
         driverInfo: {
@@ -3884,7 +3885,7 @@ function App() {
 
     if (!data?.rental?.id) return rejectBooking('The server did not confirm a rental ID. Check Rental Manager for the saved booking before submitting again.');
 
-    setManualBookingForm({ customerMode: 'existing', customerId: '', existingFirstName: '', existingLastName: '', existingDateOfBirth: '', existingPhone: '', firstName: '', lastName: '', email: '', phone: '', dateOfBirth: '', address: '', driverLicenseNumber: '', driverLicenseState: '', insuranceProvider: '', insurancePolicyNumber: '', vehicleId: '', pickupDate: adminBookingDateOffset(0), returnDate: adminBookingDateOffset(Number(bookingPolicy.minimum_rental_days || 1)), pickupTime: '9:00 AM', returnTime: '9:00 AM', onboardingDelivery: 'both', paymentCollectionPreference: 'customer_link' });
+    setManualBookingForm({ customerMode: 'existing', customerId: '', existingFirstName: '', existingLastName: '', existingDateOfBirth: '', existingPhone: '', smsConsent:false, firstName: '', lastName: '', email: '', phone: '', dateOfBirth: '', address: '', driverLicenseNumber: '', driverLicenseState: '', insuranceProvider: '', insurancePolicyNumber: '', vehicleId: '', pickupDate: adminBookingDateOffset(0), returnDate: adminBookingDateOffset(Number(bookingPolicy.minimum_rental_days || 1)), pickupTime: '9:00 AM', returnTime: '9:00 AM', onboardingDelivery: 'both', paymentCollectionPreference: 'customer_link' });
     clearBookingDraft();
     refreshAfterSavedTask();
     setManualBookingFocusId(data?.rental?.id || '');
@@ -5936,8 +5937,25 @@ function renderMessagePreview(value, profile, rental, charge, extension) {
   return String(value || '').replace(/{{\s*([a-zA-Z0-9_]+)\s*}}/g, (_match, key) => variables[key] || '');
 }
 
-function CustomerContactModal({ profile, rentals, emailTemplates = [], smsTemplates = [], notify, initialTemplateKey = '', preferredChannel = '', charge = null, extension = null, createPaymentLink = null, paymentReceiptId = null, paymentAmount = null, onClose }) {
+const CONTACT_SMS_DISCLOSURE = 'I agree to receive automated transactional SMS messages from Rent Me CT about bookings, payments, documents, pickup, returns, extensions, and customer support. Message frequency varies. Message and data rates may apply. Reply STOP to unsubscribe or HELP for help. Consent is not a condition of purchase.';
+
+function CustomerContactModal({ profile: initialProfile, rentals, emailTemplates = [], smsTemplates = [], notify, initialTemplateKey = '', preferredChannel = '', charge = null, extension = null, createPaymentLink = null, paymentReceiptId = null, paymentAmount = null, onClose }) {
   const dialogRef = useDialogFocus(onClose, { closeOnEscape: false });
+  const [confirmedProfile, setConfirmedProfile] = useState(null);
+  const profile = confirmedProfile?.id === initialProfile.id ? { ...initialProfile,...confirmedProfile } : initialProfile;
+  const [consentChecked,setConsentChecked] = useState(false);
+  const [customBody,setCustomBody] = useState('');
+  const [rendered,setRendered] = useState(null);
+  const [previewing,setPreviewing] = useState(false);
+  const [previewRevision,setPreviewRevision] = useState(0);
+  useEffect(() => {
+    if (!initialProfile.id) return;
+    const controller=new AbortController();
+    supabase.from('profiles').select('id,phone,phone_verified,sms_transactional_opt_in,sms_transactional_opted_out_at').eq('id',initialProfile.id).single().abortSignal(controller.signal).then(({data})=>{
+      if (data && !controller.signal.aborted) setConfirmedProfile(data);
+    });
+    return ()=>controller.abort();
+  },[initialProfile.id]);
   const smsReady = Boolean(profile.phone && profile.phone_verified && profile.sms_transactional_opt_in);
   const emailTemplateRequested = Boolean(initialTemplateKey && emailTemplates.some((template) => template.template_key === initialTemplateKey));
   const initialChannel = preferredChannel || (emailTemplateRequested ? 'email' : smsReady ? 'sms' : profile.email ? 'email' : 'sms');
@@ -5951,8 +5969,14 @@ function CustomerContactModal({ profile, rentals, emailTemplates = [], smsTempla
   const [paymentLink, setPaymentLink] = useState({ loading: Boolean(createPaymentLink), url: '', error: '', copied: false });
   const paymentLinkRequest = useRef(0);
   const createPaymentLinkRef = useRef(createPaymentLink);
-  const templates = channel === 'email' ? emailTemplates : smsTemplates;
+  const channelTemplates = channel === 'email' ? emailTemplates : smsTemplates;
+  const templates = (createPaymentLink || paymentReceiptId || charge || extension) ? channelTemplates.filter(t=>!['manual_custom_contact','manual_contact_invoice'].includes(t.template_key)) : channelTemplates;
   const selectedTemplate = templates.find((template) => template.id === templateId) || templates[0];
+  const isCustom = selectedTemplate?.template_key === 'manual_custom_contact';
+  const isInvoice = selectedTemplate?.template_key === 'manual_contact_invoice';
+  const needsRental = isCustom || isInvoice;
+  const previewKey = JSON.stringify([profile.id,profile.phone,profile.email,channel,templateId,rentalId,customBody,charge?.id,extension?.id,paymentReceiptId]);
+  const currentPreview = rendered?.key === previewKey ? rendered : null;
   const selectedRental = sortedRentals.find((rental) => rental.id === rentalId);
   const destination = channel === 'email' ? profile.email : profile.phone;
   const canSendToDestination = channel === 'email' ? Boolean(profile.email) : smsReady;
@@ -5984,6 +6008,33 @@ function CustomerContactModal({ profile, rentals, emailTemplates = [], smsTempla
     };
   }, []);
 
+  useEffect(() => {
+    if (!selectedTemplate || !canSendToDestination || (needsRental && !rentalId) || (isCustom && !customBody.trim())) return;
+    let active = true;
+    const timer = setTimeout(async () => {
+      setPreviewing(true);
+      try {
+        const {data,error} = await supabase.functions.invoke(channel === 'email' ? 'send-emails/customer' : 'send-rental-due-reminders', {
+          body:{customerId:profile.id, previewTemplateId:selectedTemplate.id,
+            rentalId:rentalId || null, chargeId:charge?.id, extensionRequestId:extension?.id, paymentReceiptId, customBody, preview:true}
+        });
+        if (error || data?.error) throw new Error(await error?.context?.json?.().then(x=>x.error).catch(()=>null) || data?.error || error?.message || 'Preview unavailable.');
+        if (active) setRendered({ key:previewKey,...(channel === 'email' ? data : data.manual) });
+      } catch(e) { if(active) setRendered({key:previewKey,error:e.message}); }
+      finally { if(active) setPreviewing(false); }
+    },isCustom ? 350 : 0);
+    return ()=>{ active=false; clearTimeout(timer); };
+  },[previewKey,previewRevision,canSendToDestination,selectedTemplate?.id]);
+
+  async function confirmPhone() {
+    setSending(true); setError('');
+    try {
+      const {data,error} = await supabase.rpc('admin_confirm_contact_phone',{p_customer_id:profile.id,p_phone:profile.phone,p_opt_in:consentChecked});
+      if(error) throw error;
+      setConfirmedProfile({...profile,...data}); setConsentChecked(false);
+    } catch(e) {setError(e.message || 'Phone could not be confirmed.');}
+    finally {setSending(false);}
+  }
   async function copyPaymentLink() {
     if (!paymentLink.url) return;
     try {
@@ -6005,6 +6056,7 @@ function CustomerContactModal({ profile, rentals, emailTemplates = [], smsTempla
   async function sendMessage(event) {
     event.preventDefault();
     if (!canSendToDestination) return setError(channel === 'email' ? 'Add an email address before sending.' : 'A verified phone and active transactional SMS consent are required before sending a text.');
+    if (needsRental && (!currentPreview?.text || previewing)) return setError('Review the completed message before sending.');
     if (!selectedTemplate) return setError(`No enabled ${channel === 'email' ? 'email' : 'text'} templates are available.`);
     setSending(true);
     setError('');
@@ -6014,17 +6066,21 @@ function CustomerContactModal({ profile, rentals, emailTemplates = [], smsTempla
         const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/send-emails/customer`, {
           method: 'POST',
           headers: { apikey: import.meta.env.VITE_SUPABASE_ANON_KEY, Authorization: `Bearer ${sessionData.session?.access_token}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ customerId: profile.id, emailTemplateId: selectedTemplate.id, rentalId: rentalId || null, chargeId: charge?.id || null, extensionRequestId: extension?.id || null, paymentReceiptId }),
+          body: JSON.stringify({ customBody,previewText:currentPreview?.text, customerId: profile.id, emailTemplateId: selectedTemplate.id, rentalId: rentalId || null, chargeId: charge?.id || null, extensionRequestId: extension?.id || null, paymentReceiptId }),
         });
         const payload = await response.json().catch(() => ({}));
-        if (!response.ok || payload.error) throw new Error(payload.error || `Email request failed (${response.status}).`);
+        if (!response.ok || payload.error) {
+          if (isInvoice && response.status === 409) setPreviewRevision(n => n + 1);
+          throw new Error(payload.error || `Email request failed (${response.status}).`);
+        }
       } else {
         const { data, error: invokeError } = await supabase.functions.invoke('send-rental-due-reminders', {
-          body: { customerId: profile.id, smsTemplateId: selectedTemplate.id, rentalId: rentalId || null, chargeId: charge?.id || null, extensionRequestId: extension?.id || null, paymentReceiptId },
+          body: { customBody, customerId: profile.id, smsTemplateId: selectedTemplate.id, rentalId: rentalId || null, chargeId: charge?.id || null, extensionRequestId: extension?.id || null, paymentReceiptId },
         });
-        if (invokeError || data?.error) throw new Error(data?.error || invokeError?.message || 'Text message failed.');
+        if (invokeError || data?.error || data?.manual?.error) throw new Error(await invokeError?.context?.json?.().then(x=>x.error).catch(()=>null) || data?.error || data?.manual?.error || invokeError?.message || 'Text message failed.');
+        notify(data.manual.status === 'delivered' ? 'Text delivered to '+destination+'.' : 'Twilio accepted the text for '+destination+'.', 'success');
       }
-      notify(`${channel === 'email' ? 'Email' : 'Text message'} sent to ${profile.full_name || 'customer'}.`, 'success');
+      if (channel === 'email') notify(`Email sent to ${profile.full_name || 'customer'}.`, 'success');
       onClose();
     } catch (sendError) {
       setError(sendError instanceof Error ? sendError.message : 'Message could not be sent.');
@@ -6033,9 +6089,9 @@ function CustomerContactModal({ profile, rentals, emailTemplates = [], smsTempla
     }
   }
 
-  const preview = paymentReceiptId ? `Rent Me CT: A payment of ${money(paymentAmount)} has been requested for your rental. Pay securely through Stripe: ${paymentLink.url || 'Loading payment link…'}. Your payment will be applied to the rental, charges, and customer credit as arranged with our team.` : channel === 'email'
+  const preview = currentPreview?.text || (paymentReceiptId ? `Rent Me CT: A payment of ${money(paymentAmount)} has been requested for your rental. Pay securely through Stripe: ${paymentLink.url || 'Loading payment link…'}. Your payment will be applied to the rental, charges, and customer credit as arranged with our team.` : channel === 'email'
     ? renderMessagePreview(selectedTemplate?.text_body || selectedTemplate?.subject, profile, selectedRental, charge, extension)
-    : renderMessagePreview(selectedTemplate?.body, profile, selectedRental, charge, extension);
+    : renderMessagePreview(selectedTemplate?.body, profile, selectedRental, charge, extension));
 
   return <div className="admin-modal-backdrop customer-contact-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
     <form ref={dialogRef} className="admin-modal customer-contact-modal" role="dialog" aria-modal="true" aria-label={`Message ${profile.full_name || 'customer'}`} onSubmit={sendMessage}>
@@ -6049,7 +6105,12 @@ function CustomerContactModal({ profile, rentals, emailTemplates = [], smsTempla
           <button type="button" className={channel === 'sms' ? 'active' : ''} onClick={() => chooseChannel('sms')}><MessageCircle size={16}/> Text</button>
           <button type="button" className={channel === 'email' ? 'active' : ''} onClick={() => chooseChannel('email')}><Mail size={16}/> Email</button>
         </div>
-        <div className={`contact-destination ${canSendToDestination ? 'ready' : 'missing'}`}><span className="contact-status-dot"/><div><strong>{destination || `No ${channel === 'email' ? 'email address' : 'phone number'} saved`}</strong><span>{canSendToDestination ? `Ready to send by ${channel === 'email' ? 'SendGrid' : 'Twilio'}` : channel === 'sms' && profile.phone ? 'This number must be verified and have active transactional SMS consent.' : `Add a ${channel === 'email' ? 'customer email address' : 'verified customer phone number with SMS consent'} first.`}</span></div></div>
+        <div className={`contact-destination ${canSendToDestination ? 'ready' : 'missing'}`}><span className="contact-status-dot"/><div><strong>{destination || `No ${channel === 'email' ? 'email address' : 'phone number'} saved`}</strong><span>{canSendToDestination ? `Ready to send by ${channel === 'email' ? 'SendGrid' : 'Twilio'}` : channel === 'sms' && profile.phone ? (!profile.phone_verified ? 'Confirm this mobile number with the customer.' : 'Customer permission for rental texts is missing.') : `Add a ${channel === 'email' ? 'customer email address' : 'verified customer phone number with SMS consent'} first.`}</span></div></div>
+        {channel === 'sms' && profile.phone && !smsReady && <details className="contact-consent-panel"><summary>{profile.phone_verified ? 'Record customer consent' : 'Confirm phone number'}</summary>
+          <p>{CONTACT_SMS_DISCLOSURE}</p>
+          <label><input type="checkbox" checked={consentChecked} onChange={e=>setConsentChecked(e.target.checked)}/> Customer agreed to receive rental texts at {profile.phone}.</label>
+          <button type="button" className="secondary-btn" disabled={sending || (profile.phone_verified && !consentChecked)} onClick={confirmPhone}>{consentChecked ? 'Confirm number and record consent' : 'Confirm number only'}</button>
+        </details>}
         {createPaymentLink && <section className={`stripe-link-copy-panel ${paymentLink.error ? 'has-error' : ''}`} aria-label="Stripe checkout link">
           <div className="stripe-link-copy-heading"><div><CreditCard size={17}/><span><strong>Stripe checkout URL</strong><small>Copy this link to send it yourself. Nothing is sent automatically.</small></span></div>{paymentLink.loading && <em>Creating secure link…</em>}</div>
           {paymentLink.url && <div className="stripe-link-copy-row"><input aria-label="Stripe checkout URL" value={paymentLink.url} readOnly onFocus={(event) => event.currentTarget.select()} /><button type="button" className="stripe-link-copy-button" onClick={copyPaymentLink}><Copy size={15}/>{paymentLink.copied ? 'Copied' : 'Copy link'}</button><a href={paymentLink.url} target="_blank" rel="noreferrer"><ExternalLink size={15}/> Open link</a></div>}
@@ -6068,11 +6129,14 @@ function CustomerContactModal({ profile, rentals, emailTemplates = [], smsTempla
           <label><span>Message template</span><select value={selectedTemplate?.id || ''} onChange={(event) => setTemplateId(event.target.value)} disabled={!templates.length}>{templates.length ? templates.map((template) => <option value={template.id} key={template.id}>{template.name}</option>) : <option value="">No templates available</option>}</select></label>
           {sortedRentals.length > 0 && <label><span>Related rental</span><select value={rentalId} onChange={(event) => setRentalId(event.target.value)}><option value="">No specific rental</option>{sortedRentals.map((rental) => <option value={rental.id} key={rental.id}>{rental.vehicles?.name || 'Vehicle'} • {formatRentalDate(rental.pickup_date, rental.pickup_time)}</option>)}</select></label>}
         </div>
-        {channel === 'email' && selectedTemplate?.subject && <div className="contact-subject"><span>Subject</span><strong>{renderMessagePreview(selectedTemplate.subject, profile, selectedRental, charge, extension)}</strong></div>}
-        <div className="contact-preview"><div><span>{channel === 'email' ? 'Email' : 'Text'} preview</span><small>{preview.length} characters</small></div><p>{preview || 'Choose a template to preview the message.'}</p></div>
+        {isCustom && <label className="contact-custom-body">Message body<textarea maxLength={channel==='sms' ? 600 : 5000} value={customBody} onChange={e=>setCustomBody(e.target.value)} placeholder="Write your rental update" rows={4}/></label>}
+        {needsRental && !rentalId && <small>Select the rental to include its details.</small>}
+        {channel === 'email' && selectedTemplate?.subject && <div className="contact-subject"><span>Subject</span><strong>{currentPreview?.subject || renderMessagePreview(selectedTemplate.subject, profile, selectedRental, charge, extension)}</strong></div>}
+        <div className="contact-preview"><div><span>{channel === 'email' ? 'Email' : 'Text'} preview</span><small>{preview.length} characters</small></div>{currentPreview?.html ? <iframe title="Branded email preview" sandbox="" srcDoc={currentPreview.html}/> : <p>{needsRental && !currentPreview?.text ? 'Your completed message will appear here.' : preview || 'Choose a template to preview the message.'}</p>}
+          {currentPreview?.error && <small role="alert">{currentPreview.error} <button type="button" onClick={()=>setPreviewRevision(n=>n+1)}>Refresh preview</button></small>}</div>
         {error && <p className="form-error" role="alert">{error}</p>}
       </div>
-      <footer className="customer-contact-actions"><span>{canSendToDestination ? `Will send to ${destination}` : 'A valid destination is required.'}</span><div><button className="contact-cancel" type="button" onClick={onClose}>Cancel</button><button className="contact-send" disabled={sending || !selectedTemplate || !canSendToDestination}><Send size={15}/>{sending ? 'Sending…' : `Send ${channel === 'email' ? 'email' : 'text'}`}</button></div></footer>
+      <footer className="customer-contact-actions"><span>{canSendToDestination ? `Will send to ${destination}` : 'A valid destination is required.'}</span><div><button className="contact-cancel" type="button" onClick={onClose}>Cancel</button><button className="contact-send" disabled={sending || !selectedTemplate || !canSendToDestination || (needsRental && (!currentPreview?.text || previewing))}><Send size={15}/>{sending ? 'Sending…' : `Send ${channel === 'email' ? 'email' : 'text'}`}</button></div></footer>
     </form>
   </div>;
 }
@@ -7527,7 +7591,7 @@ function CommunicationsInbox({ rentals, messages, selectedRental, onSelectThread
 function ManualBooking({ manualBookingForm, setManualBookingForm, profiles, customerDirectoryState, refreshCustomerDirectory, vehicles, rentals, pendingBookings = [], availabilityBlocks, under25Pricing, bookingPolicy = DEFAULT_BOOKING_POLICY, createManualBooking, submitting, bookingError = '', onReviewCustomerRentals }) {
   const [customerSearch, setCustomerSearch] = useState('');
   const [customerDropdownOpen, setCustomerDropdownOpen] = useState(false);
-  const update = (key, value) => setManualBookingForm((current) => ({ ...current, [key]: value }));
+  const update = (key, value) => setManualBookingForm((current) => ({ ...current, ...(['phone','existingPhone'].includes(key) ? {smsConsent:false} : {}), [key]: value }));
   const updateSchedule = (key, value) => setManualBookingForm((current) => {
     const next = { ...current, [key]: value, vehicleId: '' };
     if (key === 'pickupDate' || key === 'pickupTime') {
@@ -7553,7 +7617,7 @@ function ManualBooking({ manualBookingForm, setManualBookingForm, profiles, cust
       existingFirstName: '',
       existingLastName: '',
       existingDateOfBirth: '',
-      existingPhone: '',
+      existingPhone: '', smsConsent:false,
       driverLicenseNumber: '',
       driverLicenseState: '',
       insuranceProvider: '',
@@ -7632,7 +7696,7 @@ function ManualBooking({ manualBookingForm, setManualBookingForm, profiles, cust
             <input id="manual-customer-search" value={customerSearch} onFocus={() => setCustomerDropdownOpen(true)} onBlur={() => window.setTimeout(() => setCustomerDropdownOpen(false), 120)} onChange={(event) => {
               setCustomerSearch(limitText(event.target.value, 160));
               setCustomerDropdownOpen(true);
-              setManualBookingForm((current) => ({ ...current, customerId: '', existingFirstName: '', existingLastName: '', existingDateOfBirth: '', existingPhone: '', driverLicenseNumber: '', driverLicenseState: '', insuranceProvider: '', insurancePolicyNumber: '' }));
+              setManualBookingForm((current) => ({ ...current, customerId: '', existingFirstName: '', existingLastName: '', existingDateOfBirth: '', existingPhone: '', smsConsent:false, driverLicenseNumber: '', driverLicenseState: '', insuranceProvider: '', insurancePolicyNumber: '' }));
             }} placeholder="Search name, email, or phone" autoComplete="off" role="combobox" aria-expanded={customerDropdownOpen} aria-controls="manual-customer-results" />
           </div>
           {customerDropdownOpen && <div className="customer-search-results" id="manual-customer-results" role="listbox">
@@ -7645,7 +7709,7 @@ function ManualBooking({ manualBookingForm, setManualBookingForm, profiles, cust
               existingFirstName: '',
               existingLastName: '',
               existingDateOfBirth: customer?.date_of_birth || '',
-              existingPhone: customer?.phone || '',
+              existingPhone: customer?.phone || '', smsConsent:false,
               driverLicenseNumber: customer?.drivers_license_number || '',
               driverLicenseState: customer?.drivers_license_state || '',
               insuranceProvider: customer?.insurance_provider || '',
@@ -7661,7 +7725,7 @@ function ManualBooking({ manualBookingForm, setManualBookingForm, profiles, cust
             <label className="admin-legal-name-field"><span>Last name</span><input value={manualBookingForm.existingLastName} onChange={(event) => update('existingLastName', limitText(event.target.value, 80))} autoComplete="family-name" placeholder="Last name exactly as shown on ID" required /><small>This legal name will be saved to the selected customer profile.</small></label>
             <div className="admin-legal-name-notice full-field" role="note"><AlertTriangle size={17}/><span><strong>This profile currently has only an email.</strong> Entering the legal name here permanently attaches it to the customer before the rental is created.</span></div>
           </div>}
-          {selectedCustomer && <label className="full-field"><span>Mobile number for secure texts</span><input type="tel" value={manualBookingForm.existingPhone} onChange={(event) => update('existingPhone', limitText(event.target.value, 32))} autoComplete="tel" placeholder="(860) 555-0123" /><small>{isValidUSPhone(manualBookingForm.existingPhone) ? 'Ready for SMS delivery. The customer must still verify this number personally.' : 'Enter 10 US digits to send the secure booking link by text.'}</small></label>}
+          {selectedCustomer && <label className="full-field"><span>Mobile number for secure texts</span><input type="tel" value={manualBookingForm.existingPhone} onChange={(event) => update('existingPhone', limitText(event.target.value, 32))} autoComplete="tel" placeholder="(860) 555-0123" /><small>{isValidUSPhone(manualBookingForm.existingPhone) ? 'Saving the booking confirms this number as verified by staff.' : 'Enter 10 US digits to send the secure booking link by text.'}</small></label>}
         </div> : <div className="new-customer-fields">
           <label className="admin-legal-name-field"><span>First name</span><input value={manualBookingForm.firstName} onChange={(event) => update('firstName', limitText(event.target.value, 80))} autoComplete="given-name" placeholder="First name + middle name or initial" required /><small>Put the customer’s middle name or initial in this field exactly as shown on their ID.</small></label>
           <label className="admin-legal-name-field"><span>Last name</span><input value={manualBookingForm.lastName} onChange={(event) => update('lastName', limitText(event.target.value, 80))} autoComplete="family-name" placeholder="Last name exactly as shown on ID" required /><small>Use the customer’s legal last name exactly as shown on their ID.</small></label>
@@ -7674,6 +7738,10 @@ function ManualBooking({ manualBookingForm, setManualBookingForm, profiles, cust
         </div>}
         {manualBookingForm.customerMode === 'existing' && selectedCustomer && !selectedCustomer.date_of_birth && <div className="full-field missing-dob-field"><AdminBirthdayInput idPrefix="existing-customer-birthday" value={manualBookingForm.existingDateOfBirth} onChange={(value) => update('existingDateOfBirth', value)} /></div>}
 
+        {(manualBookingForm.customerMode === 'new' || selectedCustomer) && <section className="contact-consent-panel full-field">
+          <label><input type="checkbox" checked={Boolean(manualBookingForm.smsConsent)} onChange={e=>update('smsConsent',e.target.checked)}/> Customer agreed to receive rental texts at {manualBookingForm.customerMode === 'new' ? manualBookingForm.phone : manualBookingForm.existingPhone}</label>
+          <details><summary>SMS consent disclosure</summary><p>{CONTACT_SMS_DISCLOSURE}</p></details>
+        </section>}
         <details className="optional-record-details full-field">
           <summary>2. Optional saved license &amp; insurance details</summary>
           <p>These notes do not replace the required document uploads or admin approval.</p>
