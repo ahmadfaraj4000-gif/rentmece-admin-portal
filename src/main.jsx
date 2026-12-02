@@ -3597,6 +3597,7 @@ function App() {
     // Review the current complete packet, not just the visible history page.
     const { data: changedDocument, error: documentError } = await supabase.from('rental_documents').select('*').eq('id', id).single();
     if (documentError) return notify(documentError.message, 'error');
+    if (changedDocument.document_type === 'agreement') return notify('Signed scans are managed in Agreement.');
     let reviewDocuments = [changedDocument];
     if (changedDocument.document_type === 'insurance' && changedDocument.insurance_packet_id) {
       const { data: packet, error: packetError } = await supabase.from('rental_documents').select('*').eq('insurance_packet_id', changedDocument.insurance_packet_id);
@@ -3684,11 +3685,17 @@ function App() {
   }
   async function deleteDocument(document) {
   if (!requireStaffPermission('rental.edit', 'delete rental documents')) return false;
-  const confirmed = window.confirm(`Delete ${docLabel(document.document_type)} upload?`);
+  const confirmed = window.confirm(document.document_type === 'agreement' ? 'Delete this signed scan? If it completes Agreement, the step will reopen.' : `Delete ${docLabel(document.document_type)} upload?`);
   if (!confirmed) return;
 
-  const path = document.file_path || document.storage_path || document.path;
+  let path = document.file_path || document.storage_path || document.path;
 
+  if (document.document_type === 'agreement') {
+    const result = await supabase.rpc('admin_prepare_paper_agreement_removal', { p_document_id: document.id });
+    if (result.error) return notify(result.error.message, 'error');
+    path = result.data;
+    refreshAfterSavedTask(['core', 'workflow']);
+  }
   if (path) {
     const { error: storageError } = await supabase.storage
       .from(DOCUMENT_BUCKET)
@@ -3711,6 +3718,7 @@ function App() {
   }
 
   setDocuments((current) => current.filter((item) => item.id !== document.id));
+  refreshAfterSavedTask(['core', 'workflow']);
   notify('Document deleted.');
 }
 
@@ -3949,6 +3957,26 @@ function App() {
   async function uploadAdminBookingDocument(rental, documentType, fileOrItems, { extensionRequestId = null } = {}) {
     if (!requireStaffPermission('rental.edit', 'upload rental documents')) return false;
     if (!rental?.id || !rental?.user_id || !fileOrItems) return false;
+    if (documentType === 'agreement') {
+      const file = fileOrItems instanceof File ? fileOrItems : null;
+      const documentId = file ? crypto.randomUUID() : fileOrItems.id;
+      const path = file ? `${rental.user_id}/agreement/${documentId}/${file.name.replace(/[^a-zA-Z0-9._-]/g, '-').slice(-160)}` : null;
+      if (file) {
+        const { error } = await supabase.storage.from(DOCUMENT_BUCKET).upload(path, file);
+        if (error) throw error;
+      }
+      const { error } = await supabase.rpc('admin_file_paper_agreement', {
+        p_rental_id: rental.id, p_document_id: documentId, p_path: path,
+      });
+      if (error) {
+        // Only discard bytes after a definite database rejection.
+        if (path && /^[A-Z0-9]{5}$/.test(error.code || '')) await supabase.storage.from(DOCUMENT_BUCKET).remove([path]);
+        throw error;
+      }
+      refreshAfterSavedTask(['core', 'workflow']);
+      notify('Signed agreement filed in Documents.', 'success');
+      return true;
+    }
     const items = documentType === 'insurance'
       ? (Array.isArray(fileOrItems) ? fileOrItems : [{ file: fileOrItems, coverageType: 'combined' }])
       : [{ file: fileOrItems, coverageType: null }];
@@ -6304,7 +6332,7 @@ function CustomerAgreementCopy({ rental }) {
   return <article className="customer-agreement-record"><div className="customer-agreement-summary"><div><strong>{rental.vehicles?.name || 'Rental agreement'}</strong>
     <span>{formatRentalDate(rental.pickup_date,rental.pickup_time)} → {formatRentalDate(rental.return_date,rental.return_time)}</span>
     <small>Signed by {rental.agreement_signature_name || 'customer'} • {rental.agreement_version}</small></div>
-    <button disabled={downloading} onClick={async()=>{setDownloading(true);setError('');try{downloadAgreement(await read());}catch(e){setError(e.message);}finally{setDownloading(false);}}}>Download</button></div>
+    <button disabled={downloading} onClick={async()=>{setDownloading(true);setError('');try{await downloadAgreement(await read());}catch(e){setError(e.message);}finally{setDownloading(false);}}}>Download</button></div>
     {error && <p role="alert">{error}</p>}
     <LazyHistoryDetail id={rental.id} read={read}>{data=>{
       return <div className="customer-agreement-copy"><p>Agreement version: {data.agreement_version || 'Not recorded'} • Hash: {data.agreement_hash || 'Not recorded'}</p>
@@ -7444,8 +7472,8 @@ function Documents({ documents, markDocument, openDocument, deleteDocument }) {
         <div className="row-actions">
           <em>{d.status}</em>
           <button onClick={()=>openDocument(d)}><FileText size={16}/> Open</button>
-          <button onClick={()=>markDocument(d.id, 'approved')} className="approve"><CheckCircle2 size={16}/> {d.document_type === 'insurance' ? 'Approve Packet' : 'Approve'}</button>
-          <button onClick={()=>markDocument(d.id, 'rejected')} className="reject"><XCircle size={16}/> {d.document_type === 'insurance' ? 'Reject Packet' : 'Reject'}</button>
+          {d.document_type !== 'agreement' && <button onClick={()=>markDocument(d.id, 'approved')} className="approve"><CheckCircle2 size={16}/> {d.document_type === 'insurance' ? 'Approve Packet' : 'Approve'}</button>}
+          {d.document_type !== 'agreement' && <button onClick={()=>markDocument(d.id, 'rejected')} className="reject"><XCircle size={16}/> {d.document_type === 'insurance' ? 'Reject Packet' : 'Reject'}</button>}
           <button onClick={()=>deleteDocument(d)} className="reject"><XCircle size={16}/> Delete</button>
         </div>
       </div>)}
@@ -8915,7 +8943,8 @@ function RentalRow({ operationsStaff, onReturnUndone, onRentalRemoved, summaryOn
         rentalDocument={adminStepScope === 'license' ? license : adminStepScope === 'insurance' ? insurance : null}
         canBypass={Boolean(emergencyAuthorized) && Boolean(progressSteps.find((step) => step.key === adminStepScope)?.bypassable)}
         onCancel={() => setAdminStepScope('')}
-        onUpload={(file) => uploadAdminBookingDocument?.(rental, adminStepScope, file)}
+        insuranceFiles={rentalDocuments.filter(doc => doc.document_type === 'insurance' && !doc.extension_request_id)}
+        onUpload={uploadAdminBookingDocument ? (file) => uploadAdminBookingDocument(rental, adminStepScope, file) : null}
         onComplete={(note, metadata) => completeAdminRentalStep?.(rental, adminStepScope, note, metadata)}
         onSignAgreement={(signature) => signAdminRentalAgreement?.(rental, signature)}
         onOpenStripe={(amount) => createAdminPaymentLink?.(rental, 'open', amount)}
@@ -9837,7 +9866,7 @@ function EmergencyExceptionModal({ rental, checklist, defaultMileage, onCancel, 
   </div>;
 }
 
-function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, canBypass, amountDue, onCancel, onUpload, onComplete, onSignAgreement, onOpenStripe, onRecordExternal, onBypass }) {
+function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, canBypass, insuranceFiles = [], amountDue, onCancel, onUpload, onComplete, onSignAgreement, onOpenStripe, onRecordExternal, onBypass }) {
   const dialogRef = useDialogFocus(onCancel);
   const agreementScrollRef = useRef(null);
   const [stepDraft, setStepDraft, clearStepDraft] = useTaskDraft(`step:${rental.id}:${scope}`, { note: '', stripeAmount: Number(amountDue || 0).toFixed(2) }, ['note', 'stripeAmount']);
@@ -9883,6 +9912,20 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
   const label = prettyStatus(scope);
   const isDocument = ['license', 'insurance'].includes(scope);
   const alreadySigned = scope === 'agreement' && Boolean(rental.agreement_signed && rental.agreement_snapshot);
+  const paperSigned = alreadySigned && rental.agreement_version?.startsWith('paper:');
+  const [paperMode, setPaperMode] = useState(false);
+  const [existingFile, setExistingFile] = useState('');
+  async function savePaperAgreement() {
+    const source = file || insuranceFiles.find(doc => doc.id === existingFile);
+    if (!source || busy) return;
+    setBusy(true); setError('');
+    try {
+      if (file && (!['application/pdf','image/jpeg','image/png'].includes(file.type) || !file.size || file.size > 10485760))
+        throw new Error('Choose a PDF, JPEG or PNG up to 10 MB.');
+      if (await onUpload(source)) { clearStepDraft(); onCancel(); }
+    } catch (e) { setError(e.message || 'The signed scan could not be filed.'); }
+    finally { setBusy(false); }
+  }
   const [agreementReviewed, setAgreementReviewed] = useState(alreadySigned);
   const displayedAgreement = alreadySigned ? rental.agreement_snapshot
     : scope === 'agreement' ? buildAdminAgreementSnapshot(rental, '', '', 'pending') : '';
@@ -9997,8 +10040,8 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
   }
 
   return createPortal(<div className={`admin-modal-backdrop ${scope === 'agreement' ? 'agreement-step-backdrop' : ''}`} role="presentation">
-    <form ref={dialogRef} className={`admin-modal admin-step-modal ${scope === 'agreement' ? 'agreement-step-modal' : ''}`} role="dialog" aria-modal="true" aria-labelledby="admin-step-title" onSubmit={completeStep}>
-      <header className="admin-modal-header"><CheckCircle2 size={21}/><div><small>Admin-assisted booking</small><strong id="admin-step-title">{complete ? `Review ${label}` : `Complete ${label}`}</strong><span>{rental.profiles?.full_name || rental.customer_name_snapshot} • every action is added to activity history</span></div><button type="button" className="admin-close-button" onClick={onCancel} aria-label={`Close ${label} step`}><XCircle size={20}/></button></header>
+    <form ref={dialogRef} className={`admin-modal admin-step-modal ${scope === 'agreement' ? 'agreement-step-modal' : ''}`} role="dialog" aria-modal="true" aria-labelledby="admin-step-title" onSubmit={paperMode ? event => { event.preventDefault(); void savePaperAgreement(); } : completeStep}>
+      <header className="admin-modal-header"><CheckCircle2 size={21}/><div><small>Admin-assisted booking</small><strong id="admin-step-title">{complete ? `Review ${label}` : `Complete ${label}`}</strong><span>{rental.profiles?.full_name || rental.customer_name_snapshot} • every action is added to activity history</span></div><button type="button" className="admin-close-button" onClick={onCancel} disabled={busy} aria-label={`Close ${label} step`}><XCircle size={20}/></button></header>
       {complete && scope !== 'agreement' ? <div className="step-complete-summary"><CheckCircle2 size={19}/><span><strong>This step is complete.</strong> Re-completing it will update the audit note and verification time.</span></div> : null}
       {isDocument && <div className="admin-document-completion">
         <p>{rentalDocument ? `${docLabel(scope)} is currently ${prettyStatus(rentalDocument.status)}.` : `No ${docLabel(scope).toLowerCase()} file is saved yet.`}</p>
@@ -10009,7 +10052,21 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
       {scope === 'identity' && <div className="assisted-identity-note"><UserRound size={18}/><span><strong>Physical identity check</strong><small>Inspect the customer and their government-issued driver’s license. Completing this step records “Admin verified in person”; Stripe Identity will no longer block this booking.</small></span></div>}
       {scope === 'phone' && <p className="muted">Confirm the phone number with the customer in person, then record that verification below.</p>}
       {scope === 'deposit' && <label><span>Deposit decision</span><select value={depositDisposition} onChange={(event) => setDepositDisposition(event.target.value)}>{rental.payment_status === 'paid' && <option value="collected">Collected with completed payment</option>}<option value="waived">Waived by management</option></select><small>{rental.payment_status === 'paid' ? 'A captured Stripe deposit cannot be waived here; use the refund workflow instead.' : 'Record a full phone/external payment or Stripe payment to collect the deposit. The standalone pre-payment action is a documented waiver.'}</small></label>}
-      {scope === 'agreement' && <>
+      {scope === 'agreement' && onUpload && !paperSigned && <section className="paper-agreement-choice">
+        <button type="button" className="paper-choice-toggle" aria-expanded={paperMode} disabled={busy} onClick={() => { setPaperMode(!paperMode); setError(''); }}>
+          <Upload size={18}/><span><strong>Upload signed agreement</strong><small>For agreements signed on paper</small></span><ChevronDown size={16}/>
+        </button>
+        {paperMode && <div className="paper-agreement-fields">
+          <label>Signed scan · PDF, JPEG or PNG, up to 10 MB<input type="file" disabled={busy} accept="application/pdf,image/jpeg,image/png" onChange={event => { setFile(event.target.files?.[0] || null); setExistingFile(''); }}/></label>
+          {!file && insuranceFiles.length > 0 && <label>Or move a file from Insurance<select disabled={busy} value={existingFile} onChange={event => setExistingFile(event.target.value)}>
+            <option value="">Choose an existing file</option>{insuranceFiles.map(doc => <option key={doc.id} value={doc.id}>{doc.file_path?.split('/').pop() || doc.id}</option>)}
+          </select></label>}
+          <small>{existingFile ? 'Saving moves this file out of Insurance and into Agreement.' : 'The saved scan appears in Documents and completes Agreement.'}</small>
+          <button type="button" className="approve" disabled={busy || (!file && !existingFile)} onClick={savePaperAgreement}>{busy ? 'Saving…' : 'Save signed scan'}</button>
+        </div>}
+      </section>}
+      {paperSigned && <p className="step-complete-summary">Signed on paper. Download the scan below or open it in Documents.</p>}
+      {scope === 'agreement' && !paperMode && !paperSigned && <>
         <div className={`admin-agreement-review-status ${agreementReviewed ? 'complete' : ''}`} role="status" aria-live="polite">
           {alreadySigned
             ? (displayedAgreement.startsWith('APPROVED EXTENSION ADDENDUM') ? 'The approved return appears in the extension addendum. The signature date is the original signing date.' : 'This is the exact signed agreement stored with this rental.')
@@ -10031,14 +10088,14 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
           <small role="status">{signatureImage ? 'Signature ready. Save the signed agreement to finish.' : 'Use the typed name or draw in the signature field.'}</small>
         </div>}
       </>}
-      {(!alreadySigned || scope !== 'agreement') && <label><span>{scope === 'agreement' ? 'In-office signing note' : 'Completion note'}</span><textarea value={note} onChange={(event) => { setNote(event.target.value); setError(''); }} maxLength="500" placeholder={scope === 'agreement' ? 'Customer reviewed and signed while physically present.' : 'Describe what you inspected or how this requirement was completed.'}/></label>}
+      {!paperMode && (!alreadySigned || scope !== 'agreement') && <label><span>{scope === 'agreement' ? 'In-office signing note' : 'Completion note'}</span><textarea value={note} onChange={(event) => { setNote(event.target.value); setError(''); }} maxLength="500" placeholder={scope === 'agreement' ? 'Customer reviewed and signed while physically present.' : 'Describe what you inspected or how this requirement was completed.'}/></label>}
       {error && <p className="form-error" role="alert">{error}</p>}
-      {canBypass && !complete && <div className="document-step-bypass-option">
+      {!paperMode && canBypass && !complete && <div className="document-step-bypass-option">
         <span><strong>Emergency only</strong> This bypasses only {label.toLowerCase()}, remains auditable, and does not release the vehicle by itself.</span>
         <button type="button" className="emergency-exception-action" disabled={busy} onClick={onBypass}><AlertTriangle size={15}/> Bypass only {label}</button>
       </div>}
       {emailStatus && <p role="status">{emailStatus}</p>}
-      <div className="modal-actions"><button type="button" onClick={onCancel} disabled={busy}>{alreadySigned ? 'Close' : 'Cancel'}</button>{alreadySigned && <button type="button" className="secondary-btn" disabled={busy} onClick={emailAgreement}><Mail size={15}/>{busy ? 'Sending…' : 'Email Agreement'}</button>}{alreadySigned && <button type="button" className="secondary-btn" disabled={busy} onClick={() => downloadAgreement(rental)}><FileSignature size={15}/> Download Agreement</button>}{!alreadySigned && <button type="submit" className="approve" disabled={busy || (scope === 'agreement' && (!agreementReviewed || !agreementChecked || signatureName.trim().length < 2 || !signatureImage))}>{busy ? 'Saving…' : scope === 'agreement' ? 'Save Signed Agreement' : `Mark ${label} Complete`}</button>}</div>
+      <div className="modal-actions"><button type="button" onClick={onCancel} disabled={busy}>{alreadySigned ? 'Close' : 'Cancel'}</button>{alreadySigned && !paperMode && <button type="button" className="secondary-btn" disabled={busy} onClick={emailAgreement}><Mail size={15}/>{busy ? 'Sending…' : 'Email Agreement'}</button>}{alreadySigned && !paperMode && <button type="button" className="secondary-btn" disabled={busy} onClick={() => downloadAgreement(rental)}><FileSignature size={15}/> Download Agreement</button>}{!paperMode && !alreadySigned && <button type="submit" className="approve" disabled={busy || (scope === 'agreement' && (!agreementReviewed || !agreementChecked || signatureName.trim().length < 2 || !signatureImage))}>{busy ? 'Saving…' : scope === 'agreement' ? 'Save Signed Agreement' : `Mark ${label} Complete`}</button>}</div>
     </form>
   </div>, globalThis.document.body);
 }
@@ -11912,7 +11969,7 @@ function DocumentStatusBadge({ label, document }) {
 }
 
 function DocumentMiniList({ documents = [], openDocument, markDocument, deleteDocument, onManageDocument }) {
-  if (!documents.length) return <div className="document-mini-list empty">No license or insurance uploads yet.</div>;
+  if (!documents.length) return <div className="document-mini-list empty">No documents uploaded yet.</div>;
 
   return <div className="document-mini-list">
     {documents.map((document) => <div className={`document-mini-row ${document.status || 'missing'}`} key={document.id}>
@@ -11925,9 +11982,9 @@ function DocumentMiniList({ documents = [], openDocument, markDocument, deleteDo
         <details className="document-overflow-menu">
           <summary aria-label={`More actions for ${docLabel(document.document_type)}`}>•••</summary>
           <div>
-            {onManageDocument && <button type="button" onClick={() => onManageDocument(document)}><Upload size={14}/> {document.extension_request_id ? 'Replace extension insurance' : 'Replace or manage'}</button>}
+            {onManageDocument && document.document_type !== 'agreement' && <button type="button" onClick={() => onManageDocument(document)}><Upload size={14}/> {document.extension_request_id ? 'Replace extension insurance' : 'Replace or manage'}</button>}
             {markDocument && document.status !== 'approved' && <button type="button" className="approve" onClick={() => markDocument(document.id, 'approved')}><CheckCircle2 size={14}/> Approve</button>}
-            {markDocument && document.status !== 'rejected' && <button type="button" className="reject" onClick={() => markDocument(document.id, 'rejected')}><XCircle size={14}/> Reject</button>}
+            {markDocument && document.document_type !== 'agreement' && document.status !== 'rejected' && <button type="button" className="reject" onClick={() => markDocument(document.id, 'rejected')}><XCircle size={14}/> Reject</button>}
             {deleteDocument && <button type="button" className="reject" onClick={() => deleteDocument(document)}><Trash2 size={14}/> Delete</button>}
           </div>
         </details>
@@ -13566,7 +13623,20 @@ function extractSignatureImage(snapshot = '') {
   const match = String(snapshot).match(/Drawn Signature Image:\s*(data:image\/png;base64,[^\s]+)/);
   return match?.[1] || '';
 }
-function downloadAgreement(rental) {
+async function downloadAgreement(rental) {
+  if (rental?.agreement_version?.startsWith('paper:')) {
+    try {
+      const { data: doc, error } = await supabase.from('rental_documents').select('file_path')
+        .eq('id', rental.agreement_version.slice(6)).eq('rental_id', rental.id).eq('document_type','agreement').single();
+      if (error) throw error;
+      const result = await supabase.storage.from('rental-documents').createSignedUrl(doc.file_path, 60, { download: true });
+      if (result.error) throw result.error;
+      const link = document.createElement('a');
+      link.href = result.data.signedUrl;
+      link.click();
+    } catch { window.alert('The signed scan could not be downloaded. Please try again.'); }
+    return;
+  }
   if (!rental?.agreement_snapshot) return;
   const { html, filename } = agreementCopy(rental);
   const blob = new Blob([html], { type: 'text/html' });
@@ -13673,7 +13743,7 @@ function identityMatchResults(profile = {}) {
     { label: 'Date of birth', result: 'Not confirmed', tone: 'pending' },
   ];
 }
-function docLabel(type) { return type === 'license' ? 'Driver License' : type === 'insurance' ? 'Insurance Policy' : prettyStatus(type); }
+function docLabel(type) { return type === 'agreement' ? 'Signed rental agreement' : type === 'license' ? 'Driver License' : type === 'insurance' ? 'Insurance Policy' : prettyStatus(type); }
 function insuranceCoverageLabel(type) {
   return { combined: 'Combined Coverage', liability: 'Liability', collision: 'Collision', other: 'Supporting File' }[type || 'combined'] || 'Insurance File';
 }
