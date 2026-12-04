@@ -8514,9 +8514,8 @@ function RentalRow({ dismissDocumentsNotice, operationsStaff, onReturnUndone, on
   const documentsForProgress = license && !rentalDocuments.some((document) => document.id === license.id)
     ? [license, ...rentalDocuments]
     : rentalDocuments;
-  const documentsForDisplay = detailed && license && !rentalDocuments.some((document) => document.id === license.id)
-    ? [license, ...rentalDocuments]
-    : rentalDocuments;
+  const documentsForDisplay = (detailed ? documentsForProgress : rentalDocuments)
+    .filter(document => ['insurance', 'license'].includes(document.document_type));
   const returnState = getLateReturnState(rental.return_date, rental.return_time, rental.status);
   const canCompleteReturn = Boolean(completeRentalReturn) && ['active', 'overdue', 'return_initiated'].includes(rental.status);
   const releaseChecklist = getReleaseChecklist(checklistRental, documentsForProgress);
@@ -8893,8 +8892,8 @@ function RentalRow({ dismissDocumentsNotice, operationsStaff, onReturnUndone, on
 
         </section></details>
 
-        <details className="rental-card-supplement"><summary>Documents · {documentsForDisplay.length} saved</summary><section className="rental-card-section rental-card-documents" aria-labelledby={`rental-documents-${rental.id}`}>
-          <div className="rental-card-section-heading"><div><small>Files</small><h4 id={`rental-documents-${rental.id}`}>Documents</h4></div><span>{documentsForDisplay.length} saved</span></div>
+        <details className="rental-card-supplement"><summary>Insurance and Driver License Uploads · {documentsForDisplay.length} saved</summary><section className="rental-card-section rental-card-documents" aria-labelledby={`rental-documents-${rental.id}`}>
+          <div className="rental-card-section-heading"><div><small>Files</small><h4 id={`rental-documents-${rental.id}`}>Insurance and Driver License Uploads</h4></div><span>{documentsForDisplay.length} saved</span></div>
           <DocumentMiniList
             documents={documentsForDisplay}
             openDocument={openDocument}
