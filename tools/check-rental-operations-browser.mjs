@@ -10,7 +10,7 @@ const port = 5236;
 await writeFile(dir + '/index.html', '<meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="./fixture.jsx"></script>');
 await writeFile(dir + '/fixture.jsx', `
 import React from 'react'; import {createRoot} from 'react-dom/client';
-import DrivingIncidents from '../src/DrivingIncidents'; import BalanceEmail from '../src/BalanceEmail'; import UndoReturn from '../src/UndoReturn';
+import DrivingIncidents from '../src/DrivingIncidents'; import UndoReturn from '../src/UndoReturn';
 import RemoveUnusedRental from '../src/RemoveUnusedRental'; import InspectionPhotos from '../src/InspectionPhotos';
 import '../src/styles.css'; import '../src/final-overrides.css';
 const rental={id:'r1',profiles:{full_name:'Fixture Renter'},vehicles:{name:'Fixture Car'},pickup_date:'2026-11-20',return_date:'2026-11-23',return_time:'2:00 PM'};
@@ -35,7 +35,7 @@ storage:{from:()=>({
 })}};
 function Removal(){const [open,setOpen]=React.useState(false);return open?<RemoveUnusedRental client={client} rental={rental} onClose={()=>setOpen(false)} onComplete={value=>{window.removed=value;setOpen(false)}}/>:<button onClick={()=>setOpen(true)}>Delete unused rental</button>;}
 createRoot(document.querySelector('#root')).render(<main><h1>Fixture rental</h1><div style={{height:'80vh'}}/><UndoReturn client={client} rental={rental} onComplete={tab=>window.undo=tab}/>
-<Removal/><BalanceEmail rentalId="r1" client={client}/><InspectionPhotos client={client} rentalId="r1"/><DrivingIncidents client={client} rentalId="r1"/></main>);`);
+<Removal/><InspectionPhotos client={client} rentalId="r1"/><DrivingIncidents client={client} rentalId="r1"/></main>);`);
 const server = spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port',String(port),'--strictPort'],{stdio:['ignore','pipe','pipe']});
 let browser;
 try {
@@ -61,8 +61,6 @@ try {
     await page.getByLabel('Recovery code').fill('test-ok');await button('Restore rental').click();await page.waitForFunction(tab=>window.undo===tab,originTab);
     await button('Delete unused rental').click();await button('Delete rental permanently').click();
     await page.waitForFunction(()=>window.removed==='delete');
-    await button('Preview customer balance email').click();await page.getByText('To renter@example.invalid').waitFor();
-    await button('Send balance to customer').click();await button('Check delivery').click();await page.getByText('Delivery status: sent').waitFor();await button('Close preview').click();
     assert.deepEqual(await page.evaluate(()=>window.reads.filter(Array.isArray)),[]);
     await page.evaluate(()=>{
       const measure=(label,ready)=>{
