@@ -4491,7 +4491,6 @@ function App() {
           </div>
         </header>
 
-        {activeTab !== 'rentals' && dismissDocumentsNotice && canAccessAdminTab('rentals') && <aside className="documents-notice documents-login-notice"><span>Open a reservation’s <strong>Documents</strong> button to find its agreement and invoice.</span><button type="button" aria-label="Dismiss Documents notice" onClick={dismissDocumentsNotice}><X size={14}/></button></aside>}
         <PortalDataHealth
           health={dataHealth}
           onRetry={retryAdminSection}
@@ -8775,7 +8774,6 @@ function RentalRow({ dismissDocumentsNotice, operationsStaff, onReturnUndone, on
           {detailed && previewRentalAmendment && applyRentalAmendment && ['active', 'rented', 'overdue'].includes(rental.status) && !rental.inspection_completed_at && <button type="button" onClick={() => runCardAction('extend', () => setExtensionOpen(true))}><CalendarClock size={14}/> Extend rental</button>}
           <button type="button" onClick={() => runCardAction('documents', () => setAdminStepScope('agreement'))}><FileSignature size={14}/> Documents</button>
           <button type="button" onClick={() => runCardAction('contact', () => setContactModal({ charge: null, initialTemplateKey: rental.agreement_signed ? '' : 'manual_agreement_signature_required' }))}><MessageCircle size={14}/> Contact</button>
-          {dismissDocumentsNotice && <aside className="documents-notice"><span>Agreements and invoices are now in <strong>Documents</strong>.</span><button type="button" aria-label="Dismiss Documents notice" onClick={dismissDocumentsNotice}><X size={14}/></button></aside>}
           <details className="rental-overflow-menu">
             <summary aria-label="Quick Actions"><span>Quick Actions</span><ChevronDown size={14}/></summary>
             <div>
@@ -8792,6 +8790,7 @@ function RentalRow({ dismissDocumentsNotice, operationsStaff, onReturnUndone, on
             </div>
           </details>
         </div>
+        {dismissDocumentsNotice && <aside className="documents-notice"><span>Agreements and invoices are now in <strong>Documents</strong>.</span><button type="button" aria-label="Dismiss Documents notice" onClick={dismissDocumentsNotice}><X size={14}/></button></aside>}
       </div>
     </header>
 
@@ -9957,6 +9956,22 @@ function EmergencyExceptionModal({ rental, checklist, defaultMileage, onCancel, 
 function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, canBypass, invoicesEnabled, invoiceTemplateId, insuranceFiles = [], amountDue, onCancel, onUpload, onComplete, onSignAgreement, onOpenStripe, onRecordExternal, onBypass }) {
   const dialogRef = useDialogFocus(onCancel);
   const [documentTab,setDocumentTab] = useState('agreements');
+  const StepContent = scope === 'agreement' ? 'div' : React.Fragment;
+  const [invoiceOpened,setInvoiceOpened] = useState(false);
+  function selectDocument(tab) {
+    if (tab === 'invoices') setInvoiceOpened(true);
+    setDocumentTab(tab);
+  }
+  function navigateDocuments(event) {
+    const tabs = Array.from(event.currentTarget.querySelectorAll('[role="tab"]'));
+    const index = tabs.indexOf(event.target);
+    if (index < 0 || busy || invoiceBusy) return;
+    const next = { ArrowRight: (index+1)%tabs.length, ArrowLeft: (index+tabs.length-1)%tabs.length, Home: 0, End: tabs.length-1 }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    tabs[next].focus();
+    selectDocument(tabs[next].value);
+  }
   const [invoiceBusy,setInvoiceBusy] = useState(false);
   const agreementScrollRef = useRef(null);
   const [stepDraft, setStepDraft, clearStepDraft] = useTaskDraft(`step:${rental.id}:${scope}`, { note: '', stripeAmount: Number(amountDue || 0).toFixed(2) }, ['note', 'stripeAmount']);
@@ -10132,9 +10147,16 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
   return createPortal(<div className={`admin-modal-backdrop ${scope === 'agreement' ? 'agreement-step-backdrop' : ''}`} role="presentation">
     <form ref={dialogRef} className={`admin-modal admin-step-modal ${scope === 'agreement' ? 'agreement-step-modal' : ''}`} role="dialog" aria-modal="true" aria-labelledby="admin-step-title" onSubmit={documentTab === 'invoices' ? event => event.preventDefault() : paperMode ? event => { event.preventDefault(); void savePaperAgreement(); } : completeStep}>
       <header className="admin-modal-header"><CheckCircle2 size={21}/><div><small>Admin-assisted booking</small><strong id="admin-step-title">{scope === 'agreement' ? 'Documents' : complete ? `Review ${label}` : `Complete ${label}`}</strong><span>{rental.profiles?.full_name || rental.customer_name_snapshot} • every action is added to activity history</span></div><button type="button" className="admin-close-button" onClick={onCancel} disabled={busy || invoiceBusy} aria-label={`Close ${label} step`}><XCircle size={20}/></button></header>
-      {scope === 'agreement' && <nav className="document-tabs" aria-label="Document type">
-        {['agreements', ...(invoicesEnabled ? ['invoices'] : [])].map(tab=><button type="button" key={tab} disabled={busy || invoiceBusy} aria-pressed={documentTab===tab} onClick={()=>setDocumentTab(tab)}>{prettyStatus(tab)}</button>)}</nav>}
-      {scope === 'agreement' && documentTab === 'invoices' ? <InvoicePanel client={supabase} rental={rental} templateId={invoiceTemplateId} onBusy={setInvoiceBusy}/> : <>
+      {scope === 'agreement' && <div role="tablist" aria-label="Document type" className="document-tabs" onKeyDown={navigateDocuments}>
+        {['agreements', ...(invoicesEnabled ? ['invoices'] : [])].map(tab =>
+          <button type="button" role="tab" key={tab} value={tab} id={'tab-'+tab} aria-controls={'panel-'+tab}
+            aria-selected={documentTab===tab} tabIndex={documentTab===tab ? 0 : -1} disabled={busy || invoiceBusy}
+            onClick={()=>selectDocument(tab)}>{tab==='agreements' ? <FileSignature size={17}/> : <ReceiptText size={17}/>}{prettyStatus(tab)}</button>)}
+      </div>}
+      {scope === 'agreement' && invoicesEnabled && <div id="panel-invoices" role="tabpanel" aria-labelledby="tab-invoices" hidden={documentTab!=='invoices'}>
+        {invoiceOpened && <InvoicePanel client={supabase} rental={rental} templateId={invoiceTemplateId} onBusy={setInvoiceBusy}/>}
+      </div>}
+      {documentTab === 'agreements' && <StepContent {...(scope === 'agreement' ? {id:'panel-agreements',role:'tabpanel','aria-labelledby':'tab-agreements',className:'document-agreement-panel'} : {})}>
       {complete && scope !== 'agreement' ? <div className="step-complete-summary"><CheckCircle2 size={19}/><span><strong>This step is complete.</strong> Re-completing it will update the audit note and verification time.</span></div> : null}
       {isDocument && <div className="admin-document-completion">
         <p>{rentalDocument ? `${docLabel(scope)} is currently ${prettyStatus(rentalDocument.status)}.` : `No ${docLabel(scope).toLowerCase()} file is saved yet.`}</p>
@@ -10188,7 +10210,7 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
         <button type="button" className="emergency-exception-action" disabled={busy} onClick={onBypass}><AlertTriangle size={15}/> Bypass only {label}</button>
       </div>}
       {emailStatus && <p role="status">{emailStatus}</p>}
-      <div className="modal-actions"><button type="button" onClick={onCancel} disabled={busy}>{alreadySigned ? 'Close' : 'Cancel'}</button>{!paperMode && <>{alreadySigned && <button type="button" className="secondary-btn" disabled={busy} onClick={emailAgreement}><Mail size={15}/>{busy ? 'Sending…' : 'Email Agreement'}</button>}{alreadySigned && <button type="button" className="secondary-btn" disabled={busy} onClick={() => downloadAgreement(rental)}><FileSignature size={15}/> Download Agreement</button>}</>}{!paperMode && !alreadySigned && <button type="submit" className="approve" disabled={busy || (scope === 'agreement' && (!agreementReviewed || !agreementChecked || signatureName.trim().length < 2 || !signatureImage))}>{busy ? 'Saving…' : scope === 'agreement' ? 'Save Signed Agreement' : `Mark ${label} Complete`}</button>}</div></>}
+      <div className="modal-actions"><button type="button" onClick={onCancel} disabled={busy}>{alreadySigned ? 'Close' : 'Cancel'}</button>{!paperMode && <>{alreadySigned && <button type="button" className="secondary-btn" disabled={busy} onClick={emailAgreement}><Mail size={15}/>{busy ? 'Sending…' : 'Email Agreement'}</button>}{alreadySigned && <button type="button" className="secondary-btn" disabled={busy} onClick={() => downloadAgreement(rental)}><FileSignature size={15}/> Download Agreement</button>}</>}{!paperMode && !alreadySigned && <button type="submit" className="approve" disabled={busy || (scope === 'agreement' && (!agreementReviewed || !agreementChecked || signatureName.trim().length < 2 || !signatureImage))}>{busy ? 'Saving…' : scope === 'agreement' ? 'Save Signed Agreement' : `Mark ${label} Complete`}</button>}</div></StepContent>}
     </form>
   </div>, globalThis.document.body);
 }
