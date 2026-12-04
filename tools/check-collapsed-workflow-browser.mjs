@@ -23,12 +23,12 @@ try{
  for(const width of [1440,390]){
  const page=await browser.newPage({viewport:{width,height:900}}),errors=[],reads=[];
  page.on('pageerror',e=>errors.push(e.message));
- await page.route('**/fixture/**',async route=>{const request=route.request();reads.push({url:request.url(),body:request.postData()});let data=[];if(request.url().endsWith('/rpc/delete_unused_rental'))data='delete';if(request.url().includes('get_rental_account'))data={invoice_total:784.84,net_paid:0};if(request.url().includes('admin_flexible_payment_state'))data={receipts:[],allocations:[]};await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});});
+ await page.route('**/fixture/**',async route=>{const request=route.request();reads.push({url:request.url(),body:request.postData()});let data=[];if(request.url().endsWith('/send-emails/balance-preview'))data={statement:{recipient:'example@example.invalid'},revision:'fixture',attachment:{content:btoa('%PDF-1.4\n%%EOF'),filename:'Fixture invoice.pdf'}};if(request.url().endsWith('/rpc/delete_unused_rental'))data='delete';if(request.url().includes('get_rental_account'))data={invoice_total:784.84,net_paid:0};if(request.url().includes('admin_flexible_payment_state'))data={receipts:[],allocations:[]};await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});});
  await page.goto('http://127.0.0.1:5204/'+folder.split('/').at(-1)+'/index.html');
  const cards=page.locator('article.rental-operations-card'),first=cards.first();await first.getByRole('button',{name:'Show rental details',exact:true}).waitFor();
  assert.equal(await cards.count(),25);assert.equal(await page.locator('.rental-card-expanded-content').count(),0);
  for(const label of ['Phone','Identity','Vehicle','License','Insurance','Agreement','Payment','Deposit','Ready']) assert.equal(await first.locator('.rental-card-workflow').getByText(label,{exact:true}).count(),1,label);
- for(const name of ['Edit','Agreement','Contact','Manage Identity'])assert.equal(await first.locator('.rental-card-header').getByRole('button',{name,exact:true}).isVisible(),true,name);
+ for(const name of ['Edit','Documents','Contact','Manage Identity'])assert.equal(await first.locator('.rental-card-header').getByRole('button',{name,exact:true}).isVisible(),true,name);
  assert.equal(await first.getByText('Payment Due',{exact:true}).isVisible(),true);assert.equal(await first.getByText('Quick Actions',{exact:true}).isVisible(),true);
  assert.deepEqual(await first.locator('.progress-step').evaluateAll(nodes=>nodes.map(n=>n.className.split(' ').filter(c=>['complete','current','missing','bypassed'].includes(c))[0])),['complete','current','complete','complete','missing','complete','missing','missing','missing']);
  assert.deepEqual(reads,[],'collapsed cards must not issue detail/background requests');assert.deepEqual(await page.evaluate(()=>window.detailReads),[]);
@@ -40,8 +40,9 @@ try{
  await Promise.all([page.waitForResponse(response=>response.url().includes('rental_audit_events')),first.getByRole('tab',{name:'Activity'}).click()]);
  assert.equal(reads.filter(r=>r.url.includes('rental_audit_events')).length,1);
  await first.getByRole('button',{name:'Hide rental details',exact:true}).click();await first.getByRole('button',{name:'Show rental details',exact:true}).waitFor();
- await first.getByRole('button',{name:'Agreement',exact:true}).click();await page.getByRole('dialog').waitFor();
+ await first.getByRole('button',{name:'Documents',exact:true}).click();await page.getByRole('dialog').waitFor();
  assert.equal(await page.locator('.rental-card-expanded-content').count(),0,'header action does not expand details');assert.deepEqual(await page.evaluate(()=>window.detailReads),['rental-0','rental-0']);
+ await page.getByRole('button',{name:'Invoices',exact:true}).click(); await page.getByRole('link',{name:'Download PDF'}).waitFor(); await page.getByRole('button',{name:'Print',exact:true}).waitFor();
  await page.reload();
  await first.getByText('Quick Actions',{exact:true}).click();
  await first.getByRole('button',{name:'Delete unused rental',exact:true}).click();

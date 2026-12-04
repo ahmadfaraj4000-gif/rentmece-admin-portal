@@ -7,7 +7,7 @@ const styles = readFileSync(new URL('../src/final-overrides.css', import.meta.ur
 
 test('every Rentals filter uses the same compact operational card', () => {
   assert.match(source, /rentalFilterOptions\(\)\.map/);
-  assert.match(source, /displayedRentals\.map\(\(row\) =>/);
+  assert.match(source, /displayedRentals\.map\(\(row, index\) =>/);
   assert.match(source, /rental-operations-card/);
   assert.match(source, /rental-card-header/);
   assert.match(source, /rental-card-workspace/);

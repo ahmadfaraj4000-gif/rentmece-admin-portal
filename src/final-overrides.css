@@ -10321,3 +10321,15 @@ input[type="radio"] {
 .contact-consent-panel input[type=checkbox] { width: auto; }
 .contact-consent-panel button { margin-top: .6rem; }
 .customer-contact-modal .contact-preview iframe { width: 100%; height: 245px; border: 0; background: white; }
+
+.document-tabs,.document-actions,.invoice-email-action,.documents-notice{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
+.document-tabs{border-bottom:1px solid #d9e4dd;padding-bottom:.5rem}
+.document-tabs button[aria-pressed=true]{background:#185c40;color:white}
+.invoice-email-action{justify-content:space-between;margin:.75rem 0;overflow-wrap:anywhere}
+.document-actions{margin-bottom:.65rem}
+.document-actions a{color:#185c40;font-weight:650}
+.document-invoice-preview iframe{display:block;width:100%;height:clamp(280px,52vh,680px);border:1px solid #bacbc0}
+.rental-card-secondary-actions .documents-notice{order:10;flex-basis:100%;width:fit-content;padding:.45rem .65rem;background:#e7f3ec;color:#164c36;border:1px solid #b7d6c4;border-radius:7px;font-size:.82rem}
+.documents-notice button{margin-left:auto}
+
+.documents-login-notice{justify-self:start;margin:.35rem 0 .75rem;padding:.5rem .75rem;border:1px solid #b7d6c4;border-radius:7px;background:#e7f3ec;color:#164c36;font-size:.875rem}
