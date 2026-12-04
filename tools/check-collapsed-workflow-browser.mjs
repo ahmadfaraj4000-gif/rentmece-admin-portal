@@ -14,7 +14,7 @@ const rows=Array.from({length:25},(_,i)=>({id:'rental-'+i,user_id:'customer-'+i,
 window.detailReads=[];
 function App(){const[id,setId]=useState('');const full=rows.filter(r=>r.id===id).map(r=>({...r,...r.card.rental,profiles:{...r.card.rental.profiles,full_name:r.customer_name},vehicles:{name:r.vehicle_name}}));
 const manager={rows,selectedId:id,detailReady:!!id,counts:{},total:25,open:id=>{if(id)window.detailReads.push(id);setId(id)}};
-return <DraftOwnerContext.Provider value="synthetic-staff"><main className="admin-main" style={{padding:8,width:'100%',boxSizing:'border-box'}}><Rentals operationsStaff manager={manager} rentals={full} rentalFilter="all" search="" setSearch={()=>{}} setRentalFilter={()=>{}} documentsByRentalId={Object.fromEntries(rows.map(r=>[r.id,r.card.documents]))} documents={rows.flatMap(r=>r.card.documents)} vehicles={[]} reports={[]} extensionRequests={[]} notify={()=>{}}/></main></DraftOwnerContext.Provider>};createRoot(document.getElementById('root')).render(<App/>);`);
+return <DraftOwnerContext.Provider value="synthetic-staff"><main className="admin-main" style={{padding:8,width:'100%',boxSizing:'border-box'}}><Rentals dismissDocumentsNotice={()=>{}} emailTemplates={[{id:"invoice",template_key:"manual_contact_invoice"}]} operationsStaff manager={manager} rentals={full} rentalFilter="all" search="" setSearch={()=>{}} setRentalFilter={()=>{}} documentsByRentalId={Object.fromEntries(rows.map(r=>[r.id,r.card.documents]))} documents={rows.flatMap(r=>r.card.documents)} vehicles={[]} reports={[]} extensionRequests={[]} notify={()=>{}}/></main></DraftOwnerContext.Provider>};createRoot(document.getElementById('root')).render(<App/>);`);
 const server=spawn(process.execPath,[root+'/node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','5204','--strictPort'],{env:{...process.env,VITE_SUPABASE_URL:'http://127.0.0.1:5204/fixture',VITE_SUPABASE_ANON_KEY:'synthetic-anon',VITE_FLEXIBLE_PAYMENTS:'true'},stdio:'ignore'});
 let browser;
 try{
@@ -42,7 +42,16 @@ try{
  await first.getByRole('button',{name:'Hide rental details',exact:true}).click();await first.getByRole('button',{name:'Show rental details',exact:true}).waitFor();
  await first.getByRole('button',{name:'Documents',exact:true}).click();await page.getByRole('dialog').waitFor();
  assert.equal(await page.locator('.rental-card-expanded-content').count(),0,'header action does not expand details');assert.deepEqual(await page.evaluate(()=>window.detailReads),['rental-0','rental-0']);
- await page.getByRole('button',{name:'Invoices',exact:true}).click(); await page.getByRole('link',{name:'Download PDF'}).waitFor(); await page.getByRole('button',{name:'Print',exact:true}).waitFor();
+ const tabs=page.getByRole('tablist',{name:'Document type'}), agreements=tabs.getByRole('tab',{name:'Agreements'}), invoices=tabs.getByRole('tab',{name:'Invoices'});
+ const [a,b,bar]=await Promise.all([agreements.boundingBox(),invoices.boundingBox(),tabs.boundingBox()]);
+ assert.ok(Math.abs(a.width-b.width)<1 && Math.abs(a.width+b.width-bar.width)<2);
+ assert.equal(reads.filter(r=>r.url.includes('balance-preview')).length,0);
+ await agreements.focus();await page.keyboard.press('ArrowRight'); await page.getByRole('link',{name:'Download PDF'}).waitFor(); await page.getByRole('button',{name:'Print',exact:true}).waitFor();
+ const toolbar=page.getByRole('group',{name:'Invoice actions'});
+ await toolbar.getByRole('button',{name:'Email invoice'}).waitFor();
+ await page.getByRole('dialog').screenshot({path:'/tmp/rentme-documents-dialog-'+width+'.png'});
+ await agreements.click();await invoices.click();
+ assert.equal(reads.filter(r=>r.url.includes('balance-preview')).length,1);
  await page.reload();
  await first.getByText('Quick Actions',{exact:true}).click();
  await first.getByRole('button',{name:'Delete unused rental',exact:true}).click();

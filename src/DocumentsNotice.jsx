@@ -11,8 +11,8 @@ export function useDocumentsNotice(client, session, isAdmin) {
     let saved;
     try { saved=JSON.parse(localStorage.getItem(key)||'null'); } catch {}
     const remote=session.user.user_metadata?.documents_invoice_logins;
-    const logins=[...new Set([...(Array.isArray(remote)?remote:[]),...(saved?.logins||[])])].sort().slice(0,3);
-    if (!logins.includes(login) && logins.length < 3) logins.push(login);
+    const logins=[...new Set([...(Array.isArray(remote)?remote:[]),...(saved?.logins||[])])].sort().slice(0,1);
+    if (!logins.length) logins.push(login);
     const dismissed=saved?.dismissed===login;
     setVisible(logins.includes(login) && !dismissed);
     try {localStorage.setItem(key,JSON.stringify({logins,dismissed:saved?.dismissed}));} catch {}

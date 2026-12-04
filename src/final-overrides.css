@@ -10322,14 +10322,70 @@ input[type="radio"] {
 .contact-consent-panel button { margin-top: .6rem; }
 .customer-contact-modal .contact-preview iframe { width: 100%; height: 245px; border: 0; background: white; }
 
-.document-tabs,.document-actions,.invoice-email-action,.documents-notice{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
-.document-tabs{border-bottom:1px solid #d9e4dd;padding-bottom:.5rem}
-.document-tabs button[aria-pressed=true]{background:#185c40;color:white}
-.invoice-email-action{justify-content:space-between;margin:.75rem 0;overflow-wrap:anywhere}
-.document-actions{margin-bottom:.65rem}
-.document-actions a{color:#185c40;font-weight:650}
+.document-tabs {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  width: 100%;
+  border-bottom: 1px solid #bacbc0;
+}
+.document-tabs button[role=tab] {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  margin: 0;
+  padding: 10px;
+  font: inherit;
+  font-weight: 650;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 5px 5px 0 0;
+  background: #f4f7f5;
+  color: #44594e;
+  cursor: pointer;
+}
+.document-tabs button[aria-selected=true] { background: #e3f1e9; color: #114a32; border-bottom-color: #176640; }
+.document-agreement-panel { display: grid; min-width: 0; gap: 16px; }
+.document-tabs button:focus-visible, .document-actions :focus-visible, .invoice-send:focus-visible { outline: 2px solid #146943; outline-offset: -3px; }
+.invoice-recipient { display:grid; gap:3px; margin:0 0 12px; overflow-wrap:anywhere; }
+.invoice-recipient span { font-size:12px; color:#506359; }
+.invoice-recipient strong { font-size:15px; color:#1b3327; }
+.document-actions { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px; }
+.document-actions a,.document-actions button,.document-actions .invoice-send {
+  display:inline-flex; align-items:center; justify-content:center; gap:7px; box-sizing:border-box; min-height:40px; padding:8px 14px;
+  border:1px solid #bfd0c5; border-radius:7px; background:white; color:#164c36; font:inherit; font-size:.875rem; font-weight:650; text-decoration:none; cursor:pointer;
+}
+.document-actions button.invoice-send { color:#fff !important; background:#185c40 !important; border:1px solid #185c40 !important; }
+.document-actions button.invoice-send:hover:enabled { background:#104a32 !important; }
+.document-actions .invoice-send:disabled { opacity:.65; cursor:default; }
+@media (max-width:560px) { .document-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); } }
+.invoice-loading { display:flex; align-items:center; justify-content:center; gap:10px; min-height:105px; color:#185c40; }
+.invoice-loading svg { animation:invoice-turn 1s linear infinite; }
+@keyframes invoice-turn { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion:reduce) { .invoice-loading svg { animation:none; } }
 .document-invoice-preview iframe{display:block;width:100%;height:clamp(280px,52vh,680px);border:1px solid #bacbc0}
-.rental-card-secondary-actions .documents-notice{order:10;flex-basis:100%;width:fit-content;padding:.45rem .65rem;background:#e7f3ec;color:#164c36;border:1px solid #b7d6c4;border-radius:7px;font-size:.82rem}
-.documents-notice button{margin-left:auto}
+.rental-card-command .documents-notice {
+  display:inline-flex; align-items:center; gap:4px; width:fit-content; max-width:100%; box-sizing:border-box;
+  padding:2px 3px 2px 8px; border:1px solid #c4d9cc; border-radius:6px; background:#edf6f0;
+  color:#204c35; text-align:left; font-size:12px; line-height:1.35;
+}
+.documents-notice button { display:grid; place-items:center; flex:0 0 24px; width:24px; height:24px; padding:0; margin:0; color:inherit; background:transparent; border:0; cursor:pointer; }
 
-.documents-login-notice{justify-self:start;margin:.35rem 0 .75rem;padding:.5rem .75rem;border:1px solid #b7d6c4;border-radius:7px;background:#e7f3ec;color:#164c36;font-size:.875rem}
+.document-invoice-preview .document-actions :is(a,button):not(.invoice-send) {
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  box-shadow: none !important;
+  color: #22553b !important;
+  text-decoration: none;
+}
+.document-invoice-preview .document-actions :is(a,button):not(.invoice-send):hover {
+  background: #eaf3ed !important;
+}
+.document-invoice-preview .document-actions :is(a,button) {
+  font-size: 14px !important;
+  font-weight: 650 !important;
+  min-height: 40px !important;
+}
