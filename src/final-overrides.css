@@ -10331,3 +10331,5 @@ input[type="radio"] {
 .document-invoice-preview iframe{display:block;width:100%;height:clamp(280px,52vh,680px);border:1px solid #bacbc0}
 .rental-card-secondary-actions .documents-notice{order:10;flex-basis:100%;width:fit-content;padding:.45rem .65rem;background:#e7f3ec;color:#164c36;border:1px solid #b7d6c4;border-radius:7px;font-size:.82rem}
 .documents-notice button{margin-left:auto}
+
+.documents-login-notice{justify-self:start;margin:.35rem 0 .75rem;padding:.5rem .75rem;border:1px solid #b7d6c4;border-radius:7px;background:#e7f3ec;color:#164c36;font-size:.875rem}

@@ -4491,6 +4491,7 @@ function App() {
           </div>
         </header>
 
+        {activeTab !== 'rentals' && dismissDocumentsNotice && canAccessAdminTab('rentals') && <aside className="documents-notice documents-login-notice"><span>Open a reservation’s <strong>Documents</strong> button to find its agreement and invoice.</span><button type="button" aria-label="Dismiss Documents notice" onClick={dismissDocumentsNotice}><X size={14}/></button></aside>}
         <PortalDataHealth
           health={dataHealth}
           onRetry={retryAdminSection}
