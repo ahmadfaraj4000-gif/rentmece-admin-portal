@@ -118,6 +118,7 @@ import './final-overrides.css';
 import './payment-receipts.css';
 import './settings-layout.css';
 
+const AvailableCars = React.lazy(() => import('./AvailableCars.jsx'));
 const PerformanceTab = React.lazy(() => import('./PerformanceTab.jsx'));
 
 const RENTMECT_ADDRESS = import.meta.env.VITE_RENTMECT_ADDRESS || '12 Holmes Circle, Farmington, CT';
@@ -196,12 +197,13 @@ const SYSTEM_VEHICLE_STATUSES = ['reserved', 'rented', 'on_road'];
 const MANUAL_CALENDAR_ACTION_KEYS = ['available', 'admin_hold', 'unavailable', 'maintenance'];
 const MANUAL_CALENDAR_BLOCK_TYPES = new Set(['admin_hold', 'unavailable', 'maintenance']);
 const SYSTEM_CALENDAR_DISPLAY_KEYS = ['reserved', 'on_road', 'extension_hold'];
-const ADMIN_TAB_KEYS = new Set(['dashboard', 'queue', 'payments', 'tolls', 'tickets', 'calendar', 'new-booking', 'rentals', 'customers', 'vehicles', 'documents', 'emails', 'audit', 'settings', 'merchants', 'damage']);
+const ADMIN_TAB_KEYS = new Set(['dashboard', 'queue', 'payments', 'tolls', 'tickets', 'calendar', 'available-cars', 'new-booking', 'rentals', 'customers', 'vehicles', 'documents', 'emails', 'audit', 'settings', 'merchants', 'damage']);
 const ADMIN_TAB_DOMAINS = {
   dashboard: ['snapshot'],
   queue: ['operations', 'deposit-tasks'],
   payments: [],
   calendar: ['fleet', 'calendar'],
+  'available-cars': ['booking-settings'],
   'new-booking': ['customer-directory', 'booking-inventory', 'calendar', 'booking-settings'],
   rentals: ['rental-list'],
   customers: [],
@@ -218,7 +220,7 @@ const ADMIN_TAB_DOMAINS = {
 const ADMIN_TAB_PERMISSION_KEYS = {
   dashboard: 'tab.dashboard', queue: 'tab.queue', payments: 'tab.payments', tolls: 'tab.tolls',
   tickets: 'tab.tickets',
-  calendar: 'tab.calendar', 'new-booking': 'booking.create', rentals: 'tab.rentals', vehicles: 'tab.vehicles',
+  calendar: 'tab.calendar', 'available-cars': 'booking.create', 'new-booking': 'booking.create', rentals: 'tab.rentals', vehicles: 'tab.vehicles',
   damage: 'customer.manage',
   customers: 'tab.customers', emails: 'tab.communications', documents: 'tab.rentals',
   audit: 'tab.audit', settings: 'tab.settings', merchants: 'merchant.manage',
@@ -548,6 +550,7 @@ function App() {
     return ADMIN_TAB_KEYS.has(requestedAdminTab) ? requestedAdminTab : 'dashboard';
   });
   const activeTabRef = useRef(activeTab);
+  const [availableCarsRevision, setAvailableCarsRevision] = useState(0);
   const [ticketRefreshKey, setTicketRefreshKey] = useState(0);
   const [paymentRevenueRevision, setPaymentRevenueRevision] = useState(0);
   activeTabRef.current = activeTab;
@@ -4334,6 +4337,7 @@ function App() {
   }
   const adminTabs = [
     { key: 'dashboard', label: 'Dashboard', icon: Gauge },
+    { key: 'available-cars', label: 'Available Cars', icon: Car },
     { key: 'queue', label: 'Queue', icon: ClipboardList },
     { key: 'payments', label: 'Payments', icon: DollarSign },
     { key: 'tolls', label: 'Tolls', icon: ReceiptText },
@@ -4506,6 +4510,17 @@ function App() {
         {activeTab === 'tolls' && <TollsTab rentals={rentals} notify={notify} />}
         {activeTab === 'tickets' && <TicketResolution focusId={ticketFocusId} canFlagCustomer={canUsePermission('ticket.manage') && canUsePermission('customer.manage')} canManage={canUsePermission('ticket.manage')} canOpenRental={canAccessAdminTab('rentals')} refreshKey={ticketRefreshKey} onOpenRental={openRentalCard} />}
         {activeTab === 'calendar' && <FleetCalendar vehicles={vehicles} rentals={rentals} availabilityBlocks={availabilityBlocks} availabilityBlockForm={availabilityBlockForm} setAvailabilityBlockForm={setAvailabilityBlockForm} editingAvailabilityBlockId={editingAvailabilityBlockId} availabilitySaving={availabilitySaving} availabilityTypes={availabilityTypes} createAvailabilityBlock={createAvailabilityBlock} createAvailabilityPaintBlock={createAvailabilityPaintBlock} updateAvailabilityBlock={updateAvailabilityBlock} editAvailabilityBlock={editAvailabilityBlock} deleteAvailabilityBlock={deleteAvailabilityBlock} />}
+        {activeTab === 'available-cars' && canAccessAdminTab('available-cars') && (
+          <React.Suspense fallback={<p role="status">Loading available cars…</p>}>
+            <AvailableCars refreshKey={availableCarsRevision} client={supabase} policy={bookingPolicy} getWindow={getBookingWindow}
+              dateInput={localDateInput} formatTime={formatAdminTime} timeOptions={calendarTimeOptions}
+              getImage={getAdminVehicleImage} onBook={(vehicleId, trip) => {
+                setManualBookingError('');
+                setManualBookingForm(current => ({ ...current, ...trip, vehicleId }));
+                selectAdminTab('new-booking');
+              }} />
+          </React.Suspense>
+        )}
         {activeTab === 'new-booking' && <ManualBooking manualBookingForm={manualBookingForm} setManualBookingForm={setManualBookingForm} profiles={profiles} customerDirectoryState={customerDirectoryState} refreshCustomerDirectory={() => loadAdminDomain('customer-directory', { force: true })} vehicles={vehicles} rentals={rentals} pendingBookings={pendingBookings} availabilityBlocks={availabilityBlocks} under25Pricing={under25Pricing} bookingPolicy={bookingPolicy} createManualBooking={createManualBooking} submitting={manualBookingSubmitting} bookingError={manualBookingError} onReviewCustomerRentals={() => { const customer = profiles.find(p => p.id === manualBookingForm.customerId); selectAdminTab('rentals'); setRentalFilter('all'); setSearch(customer?.email || customer?.full_name || manualBookingForm.customerId); }} />}
         {activeTab === 'rentals' && <Rentals dismissDocumentsNotice={dismissDocumentsNotice} operationsStaff={canViewFinancialSummaryForEmail(session.user.email)} onOpenReviewedRentalArchive={openReviewedRentalArchive} manager={rentalWorkspace} closedOrder={closedOrder} setClosedOrder={setClosedOrder} rentals={rentals} allRentals={rentalManagerRentals} focusRentalId={manualBookingFocusId} focusRestoredRental={setManualBookingFocusId} clearRentalFocus={() => setManualBookingFocusId('')} search={search} setSearch={setSearch} rentalFilter={rentalFilter} setRentalFilter={setRentalFilter} updateRentalStatus={updateRentalStatus} updateRentalPaymentDeadline={canUsePermission('rental.edit') ? updateRentalPaymentDeadline : null} restoreCancelledRental={canUsePermission('rental.edit') ? restoreCancelledRental : null} completeRentalReturn={canUsePermission('rental.return') ? completeRentalReturn : null} releaseSecurityDeposit={canUsePermission('deposit.resolve') ? releaseSecurityDeposit : null} refundRentalPayment={canUsePermission('payment.refund') ? refundRentalPayment : null} adjustExternalRentalPayment={(canUsePermission('payment.refund') || canUsePermission('payment.collect')) ? adjustExternalRentalPayment : null} externalPaymentActions={externalPaymentActions} rentalRefunds={rentalRefunds} rentalPayments={rentalPayments} recordLocalDepositRelease={canUsePermission('deposit.resolve') ? recordLocalDepositRelease : null} depositAllocations={depositAllocations} recordTestPayment={canUsePermission('payment.collect') ? recordTestPayment : null} recordExtensionPayment={canUsePermission('payment.collect') ? recordExtensionPayment : null} cancelApprovedExtension={canUsePermission('rental.edit') ? cancelApprovedExtension : null} extensionRequests={extensionRequests} emergencyExceptions={emergencyExceptions} emergencyAuthorized={canUsePermission('override.emergency') && Boolean(profiles.find((profile) => profile.id === session?.user?.id)?.emergency_override_authorized)} activateRentalWithEmergencyException={canUsePermission('override.emergency') ? activateRentalWithEmergencyException : null} addEmergencyExceptionScope={canUsePermission('override.emergency') ? addEmergencyExceptionScope : null} resolveEmergencyExceptionScope={canUsePermission('override.emergency') ? resolveEmergencyExceptionScope : null} vehicles={vehicles} reports={reports} decideExtension={canUsePermission('rental.edit') ? decideExtension : null} sendManualReminder={canUsePermission('communications.send') ? sendManualReminder : null} openDocument={openDocument} markDocument={canUsePermission('rental.edit') ? markDocument : null} deleteDocument={canUsePermission('rental.edit') ? deleteDocument : null} documents={documents} documentsByRentalId={documentsByRentalId} rentalCharges={rentalCharges} serviceFees={serviceFees.filter((fee) => fee.active)} addRentalCharge={canUsePermission('charge.manage') ? addRentalCharge : null} waiveRentalCharge={canUsePermission('charge.manage') ? waiveRentalCharge : null} chargeRentalSavedCard={canUsePermission('charge.manage') ? chargeRentalSavedCard : null} recordExternalRentalCharge={canUsePermission('charge.manage') ? recordExternalRentalCharge : null} recordExternalTollPayment={(canUsePermission('charge.manage') || canUsePermission('payment.collect')) ? recordExternalTollPayment : null} previewRentalAmendment={canUsePermission('rental.edit') ? previewRentalAmendment : null} applyRentalAmendment={canUsePermission('rental.edit') ? applyRentalAmendment : null} previewManualRentalDiscount={canUsePermission('rental.discount') ? previewManualRentalDiscount : null} applyManualRentalDiscount={canUsePermission('rental.discount') ? applyManualRentalDiscount : null} emailTemplates={customerEmailTemplates} smsTemplates={smsTemplates} notify={notify} sendBookingCompletionLink={canUsePermission('communications.send') ? sendBookingCompletionLink : null} uploadAdminBookingDocument={canUsePermission('rental.edit') ? uploadAdminBookingDocument : null} createAdminPaymentLink={canUsePermission('payment.collect') ? createAdminPaymentLink : null} createManualStripePaymentLink={canUsePermission('payment.collect') ? createManualStripePaymentLink : null} rentalStepCompletions={rentalStepCompletions} completeAdminRentalStep={canUsePermission('rental.edit') ? completeAdminRentalStep : null} signAdminRentalAgreement={canUsePermission('rental.edit') ? signAdminRentalAgreement : null} />}
         {activeTab === 'customers' && <CustomerDirectory client={supabase} revision={historyRevision} Panel={Panel}
@@ -13595,7 +13610,7 @@ function auditActionLabel(action) {
   };
   return labels[action] || prettyStatus(String(action || 'activity').replaceAll('.', '_'));
 }
-function tabTitle(tab) { return ({ dashboard:'Dashboard', queue:'Operations Queue', payments:'Payments', tolls:'Toll Operations', tickets:'Ticket Resolution', calendar:'Fleet Calendar', 'new-booking':'New Booking', rentals:'Rental Manager', customers:'Customers', vehicles:'Fleet Manager', damage:'Damage & Incident Cases', documents:'Document Review', emails:'Communications', audit:'Audit Log', settings:'Settings', merchants:'Merchants' })[tab] || 'Admin Portal'; }
+function tabTitle(tab) { return ({ dashboard:'Dashboard', queue:'Operations Queue', payments:'Payments', tolls:'Toll Operations', tickets:'Ticket Resolution', calendar:'Fleet Calendar', 'available-cars':'Available Cars', 'new-booking':'New Booking', rentals:'Rental Manager', customers:'Customers', vehicles:'Fleet Manager', damage:'Damage & Incident Cases', documents:'Document Review', emails:'Communications', audit:'Audit Log', settings:'Settings', merchants:'Merchants' })[tab] || 'Admin Portal'; }
 function money(value) { return Number(value || 0).toLocaleString('en-US', { style: 'currency', currency: 'USD' }); }
 function manualDiscountDescriptor(rental) {
   if (rental?.manual_discount_type === 'percentage') return `${Number(rental.manual_discount_value || 0)}% off rental`;
