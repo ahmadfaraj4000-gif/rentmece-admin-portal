@@ -1,0 +1,32 @@
+.available-cars { display: grid; gap: 18px; }
+.ac-controls, .ac-card { background: white; border: 1px solid #d8dfdb; border-radius: 14px; }
+.ac-controls { padding: 20px; }
+.ac-heading, .ac-actions, .ac-book { display: flex; align-items: center; gap: 12px; }
+.ac-heading, .ac-book { justify-content: space-between; }
+.ac-heading h2, .ac-info h3, .ac-info p { margin: 0; }
+.ac-heading span, .ac-info p, .ac-book small { color: #57645b; }
+.ac-fields { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; margin: 14px 0; }
+.ac-fields label, .ac-actions label { display: grid; gap: 5px; font-size: 13px; font-weight: 650; }
+.ac-fields :is(input,select), .ac-actions select { width: 100%; min-width: 0; padding: 9px; border: 1px solid #bdc9c0; border-radius: 7px; background: white; color: #23392b; font: inherit; }
+.ac-actions { align-items: end; flex-wrap: wrap; }
+.ac-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 14px; }
+.ac-card { overflow: hidden; display: flex; flex-direction: column; }
+.ac-photo { background: #f0f3f0; height: 148px; display: grid; place-items: center; }
+.ac-photo img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.ac-info { display: grid; gap: 6px; padding: 14px; flex: 1; }
+.ac-title { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.ac-title h3 { min-width: 0; overflow-wrap: anywhere; }
+.ac-status { display: inline-flex; flex: none; margin-top: 1px; padding: 6px 11px; border-radius: 999px; border: 1px solid #c51626; background: #c51626; color: white; font-size: 10px; font-weight: 900; }
+.ac-status.open { background: #123d2a; border-color: #123d2a; }
+@media (max-width: 720px) {
+  .ac-title { gap: 4px; }
+  .ac-title h3 { line-height: 24px; }
+  .ac-status { display: inline-grid; place-items: center; height: 20px; margin-top: 2px; padding: 0 6px; font-weight: 650; line-height: 1; }
+  .ac-status > span { text-box: trim-both cap alphabetic; }
+}
+.ac-book { align-self: end; margin-top: 8px; }
+.ac-more { justify-self: center; }
+@media (max-width: 700px) { .ac-fields { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+
+@media (max-width: 1050px) { .ac-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media (max-width: 600px) { .ac-grid { grid-template-columns: 1fr; } }
