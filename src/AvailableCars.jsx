@@ -31,24 +31,42 @@ async function readPage(client, trip, filter, afterId, signal) {
 }
 
 export default function AvailableCars({ client, refreshKey, policy, getWindow, dateInput, formatTime, timeOptions, getImage, onBook }) {
-  function earliestTrip() {
-    const notice = Number(policy.advance_notice_minutes || 0);
-    const pickup = new Date((Math.floor(Date.now() / 60000) + notice + 1) * 60000);
+  const [mode, setMode] = useState('scheduled');
+  const [anchor, setAnchor] = useState(Date.now);
+  const [customTrip, setCustomTrip] = useState(null);
+  const minimumDays = Number(policy.minimum_rental_days || 1);
+  const notice = Number(policy.advance_notice_minutes || 0);
+  function tripStartingAt(time) {
+    const pickup = new Date(time);
     return { pickupDate: dateInput(pickup), pickupTime: formatTime(pickup),
-      ...rentalDayShortcut(pickup, Number(policy.minimum_rental_days || 1)) };
+      ...rentalDayShortcut(pickup, minimumDays) };
   }
-  const [trip, setTrip] = useState(() => {
-    const today = new Date();
-    return { pickupDate: rentalDayShortcut(today, 1).returnDate, pickupTime: '9:00 AM',
-      returnDate: rentalDayShortcut(today, 1 + Number(policy.minimum_rental_days || 1)).returnDate, returnTime: '9:00 AM' };
-  });
+  const delay = mode === 'now' ? 0 : Math.max(120, notice);
+  const pickupTime = (Math.floor(anchor / 60000) + delay + (mode === 'now' ? 0 : 1)) * 60000;
+  const trip = React.useMemo(() => customTrip || tripStartingAt(pickupTime),
+    [customTrip, pickupTime, minimumDays, dateInput, formatTime]);
   const [filter, setFilter] = useState('available');
   const [revision, setRevision] = useState(0);
-  const bookingWindow = getWindow(trip, policy);
+  const bookingWindow = mode === 'now' ? { valid: true }
+    : getWindow(trip, { ...policy, advance_notice_minutes: Math.max(120, notice) });
   const key = JSON.stringify([trip, filter, revision, refreshKey]);
 
   function updateTrip(field, value) {
-    setTrip({ ...trip, [field]: value });
+    setMode('scheduled');
+    setCustomTrip({ ...trip, [field]: value });
+  }
+  function chooseMode(next) {
+    setAnchor(Date.now());
+    setCustomTrip(null);
+    setMode(next);
+    setFilter('available');
+    setRevision(r => r + 1);
+  }
+  function bookSelected(id, selectedTrip) {
+    // Immediate availability is measured from this minute. The booking form
+    // requires a future pickup and still enforces the configured notice.
+    const earliestPickup = (Math.floor(Date.now() / 60000) + notice + 1) * 60000;
+    onBook(id, mode === 'now' ? tripStartingAt(earliestPickup) : selectedTrip);
   }
   return <section className="available-cars">
     <div className="ac-controls">
@@ -63,11 +81,12 @@ export default function AvailableCars({ client, refreshKey, policy, getWindow, d
         <label>Show <select value={filter} onChange={e => { setFilter(e.target.value); }}>
           <option value="available">Available cars</option><option value="all">All cars</option><option value="unavailable">Unavailable cars</option>
         </select></label>
-        <button className="secondary-btn" onClick={() => { setTrip(earliestTrip()); setFilter('available'); setRevision(r => r + 1); }}>Available now</button>
+        <button className="secondary-btn" aria-pressed={mode === 'now'} onClick={() => chooseMode('now')}>Available Now</button>
+        <button className="secondary-btn" aria-pressed={mode === 'scheduled'} onClick={() => chooseMode('scheduled')}>Available Cars</button>
       </div>
     </div>
     {!bookingWindow.valid ? <p role="status">{bookingWindow.error}</p> : (
-      <FleetResults key={key} client={client} trip={trip} filter={filter} getImage={getImage} onBook={onBook} />
+      <FleetResults key={key} client={client} trip={trip} filter={filter} getImage={getImage} onBook={bookSelected} />
     )}
   </section>;
 }
@@ -119,7 +138,7 @@ function FleetResults({ client, trip, filter, getImage, onBook }) {
           </div><p>{[car.vehicle_type, car.plate_number && 'Plate ' + car.plate_number].filter(Boolean).join(' · ')}</p>
           {!car.available && <p>{car.reason}</p>}
           <div className="ac-book"><strong>${Number(car.daily_rate).toFixed(2)} <small>/ day</small></strong>
-            {car.available && <button className="primary-btn" onClick={() => onBook(car.id, trip)}>Book car</button>}
+            {car.available && <button className="primary-btn" onClick={() => onBook(car.id, trip)}>Book Now</button>}
           </div>
         </div>
       </article>;

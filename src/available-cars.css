@@ -30,3 +30,4 @@
 
 @media (max-width: 1050px) { .ac-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @media (max-width: 600px) { .ac-grid { grid-template-columns: 1fr; } }
+.ac-actions button[aria-pressed="true"] { color: #fff; background: #123d2a; border-color: #123d2a; }
