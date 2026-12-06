@@ -20,7 +20,7 @@ async function record(rentalId,id,request,cancel){if(typeof cancel==='string'&&c
  const result={status:'posted',receiptId:id,amountCents:request.amountCents,creditAmountCents:request.creditAmountCents,availableCreditCents:request.creditAmountCents,balanceDue:89,funding:request.funding};
  if(!sessionStorage.getItem('failed')){sessionStorage.setItem('failed','1');sessionStorage.setItem('receipt',JSON.stringify({id,allocation_version:2,status:'pending',request}));throw Error('Synthetic network interruption. Resume this same payment.');}
  sessionStorage.setItem('receipt',JSON.stringify({id,allocation_version:2,status:'posted',request,result}));return result;}
-createRoot(document.getElementById('root')).render(<DraftOwnerContext.Provider value="synthetic-staff"><main className="admin-main" style={{padding:16,maxWidth:1400,margin:'auto',width:'100%',boxSizing:'border-box'}}><RentalRow rental={rental} rentalCharges={charges} detailed adjustExternalRentalPayment={()=>true} chargeRentalSavedCard={async charge=>{window.stripeCalls.push({kind:'saved',id:charge.id,amount:charge.total_amount});return true}} createAdminPaymentLink={async(r,mode,amount)=>{window.stripeCalls.push({kind:'rental',id:r.id,mode,amount});return 'https://checkout.stripe.com/c/pay/cs_test_synthetic_rental'}} createManualStripePaymentLink={async({charge})=>{window.stripeCalls.push({kind:'charge',id:charge.id});return 'https://checkout.stripe.com/c/pay/cs_test_synthetic_charge'}} recordTestPayment={()=>true} recordExternalRentalCharge={()=>true} recordExternalTollPayment={record} applyManualRentalDiscount={()=>true} addRentalCharge={()=>true} waiveRentalCharge={()=>true} notify={()=>{}}/></main></DraftOwnerContext.Provider>);`);
+createRoot(document.getElementById('root')).render(<DraftOwnerContext.Provider value="synthetic-staff"><main className="admin-main" style={{padding:16,maxWidth:1400,margin:'auto',width:'100%',boxSizing:'border-box'}}><RentalRow rental={rental} rentalCharges={charges} detailed adjustExternalRentalPayment={()=>true} chargeRentalSavedCard={async charge=>{window.stripeCalls.push({kind:'saved',id:charge.id,amount:charge.total_amount});return true}} createAdminPaymentLink={async(r,mode,amount)=>{window.stripeCalls.push({kind:'rental',id:r.id,mode,amount});return 'https://checkout.stripe.com/c/pay/cs_test_synthetic_rental'}} createManualStripePaymentLink={async({charge})=>{window.stripeCalls.push({kind:'charge',id:charge.id});return 'https://checkout.stripe.com/c/pay/cs_test_synthetic_charge'}} recordTestPayment={()=>true} recordExternalRentalCharge={()=>true} recordExternalTollPayment={record} applyManualRentalDiscount={()=>true} addRentalCharge={()=>true} changeAdditionalCharge={async(charge,action,fields)=>{window.lastChargeChange={id:charge.id,action,fields}}} waiveRentalCharge={()=>true} notify={()=>{}}/></main></DraftOwnerContext.Provider>);`);
 const server=spawn(process.execPath,[root+'/node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','5195','--strictPort'],{cwd:root,env:{...process.env,VITE_SUPABASE_URL:'http://127.0.0.1:5195/fixture',VITE_SUPABASE_ANON_KEY:'synthetic-anon',VITE_FLEXIBLE_PAYMENTS:process.env.VITE_FLEXIBLE_PAYMENTS || 'true',VITE_UNIFIED_EXTERNAL_PAYMENTS:'true'},stdio:['ignore','pipe','pipe']});
 let browser;
 try{
@@ -63,6 +63,19 @@ try{
   assert.equal(await page.getByRole('button',{name:/^Take payment$/i}).count(),1,'charge rows cannot add payment entry points');
   assert.equal(await page.getByRole('tabpanel',{name:'Charges'}).getByRole('button',{name:/record toll payment|charge customer|cash \/ external|send payment link/i}).count(),0);
   assert.equal(await page.getByText('Historical insurance • Paid',{exact:true}).count(),0);
+  await page.getByRole('button',{name:'Edit Bridge toll'}).click();
+  const dialog=page.getByRole('dialog',{name:'Edit additional charge'});
+  await dialog.getByLabel('Apply tax').check();
+  await dialog.getByText('Revised total: $27.65').waitFor();
+  await dialog.getByLabel('Apply tax').uncheck();
+  await dialog.getByRole('button',{name:'Save changes'}).click();
+  assert.deepEqual(await page.evaluate(()=>window.lastChargeChange),{id:'toll',action:'edit',fields:{name:'Bridge toll',amount:26,taxable:false}});
+  await page.getByRole('button',{name:'Delete Bridge toll'}).click();
+  await page.getByRole('button',{name:'Cancel',exact:true}).last().click();
+  assert.equal(await page.evaluate(()=>window.lastChargeChange.action),'edit');
+  await page.getByRole('button',{name:'Delete Bridge toll'}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'Delete charge'}).click();
+  assert.deepEqual(await page.evaluate(()=>window.lastChargeChange),{id:'toll',action:'delete',fields:null});
   await page.getByLabel('Show charges').selectOption('paid');
   await page.getByText('Historical insurance • Paid',{exact:true}).waitFor();
   await page.getByRole('tab',{name:'Activity',exact:true}).click();
