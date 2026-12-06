@@ -2552,7 +2552,7 @@ function App() {
     if (!requireStaffPermission('charge.manage', 'change additional charges')) throw new Error('Charge management permission required.');
     const { error } = await supabase.rpc('admin_change_additional_charge', {
       p_id: charge.id, p_updated_at: charge.updated_at, p_action: action,
-      p_name: fields?.name ?? null, p_amount: fields?.amount ?? null, p_taxable: fields?.taxable ?? null,
+      p_description: fields?.description ?? null, p_name: fields?.name ?? null, p_amount: fields?.amount ?? null, p_taxable: fields?.taxable ?? null,
     });
     if (error) throw error;
     refreshAfterSavedTask(['core', 'payments', 'snapshot']);

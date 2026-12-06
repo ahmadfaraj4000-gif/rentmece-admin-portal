@@ -13,6 +13,7 @@ export function editableCharge(charge) {
 export function AdditionalChargeDialog({ charge, action, onChange, onClose, money }) {
   const dialog = useRef(null);
   const [name, setName] = useState(charge.name);
+  const [description, setDescription] = useState(charge.description || '');
   const [amount, setAmount] = useState(Number(charge.amount).toFixed(2));
   const [taxable, setTaxable] = useState(charge.taxable);
   const [busy, setBusy] = useState(false);
@@ -27,7 +28,7 @@ export function AdditionalChargeDialog({ charge, action, onChange, onClose, mone
     setBusy(true);
     setError('');
     try {
-      await onChange(charge, action, editing ? { name: name.trim(), amount: Number(amount), taxable } : null);
+      await onChange(charge, action, editing ? { name: name.trim(), description: description.trim(), amount: Number(amount), taxable } : null);
       onClose();
     } catch (err) {
       setError(err.message || 'The charge could not be changed. Refresh and try again.');
@@ -41,6 +42,7 @@ export function AdditionalChargeDialog({ charge, action, onChange, onClose, mone
       <h2 id="charge-dialog-title">{editing ? 'Edit additional charge' : 'Delete additional charge?'}</h2>
       {editing ? <>
         <label>Charge name<input required maxLength={120} value={name} onChange={e => setName(e.target.value)} /></label>
+        <label>Description (optional)<textarea rows={2} value={description} onChange={e => setDescription(e.target.value)} /></label>
         <label>Amount before tax ($)<input required type="number" min=".01" step=".01" value={amount} onChange={e => setAmount(e.target.value)} /></label>
         <label className="charge-tax-option"><input type="checkbox" checked={taxable} onChange={e => setTaxable(e.target.checked)} />Apply tax (6.35%)</label>
         <p aria-live="polite">Revised total: {money((cents + (taxable ? Math.round(cents * .0635) : 0)) / 100)}</p>
