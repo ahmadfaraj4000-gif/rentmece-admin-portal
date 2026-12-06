@@ -63,6 +63,13 @@ try{
   assert.equal(await page.getByRole('button',{name:/^Take payment$/i}).count(),1,'charge rows cannot add payment entry points');
   assert.equal(await page.getByRole('tabpanel',{name:'Charges'}).getByRole('button',{name:/record toll payment|charge customer|cash \/ external|send payment link/i}).count(),0);
   assert.equal(await page.getByText('Historical insurance • Paid',{exact:true}).count(),0);
+  for (const button of await page.locator('.charge-row-tools .charge-icon').all()) {
+    const box = await button.boundingBox(), icon = await button.locator('svg').boundingBox();
+    assert.equal(icon.width, 28);
+    assert.equal(icon.height, 28);
+    assert.ok(Math.abs(box.x + box.width / 2 - icon.x - icon.width / 2) < 1);
+    assert.ok(Math.abs(box.y + box.height / 2 - icon.y - icon.height / 2) < 1);
+  }
   await page.getByRole('button',{name:'Edit Bridge toll'}).click();
   const dialog=page.getByRole('dialog',{name:'Edit additional charge'});
   await dialog.getByLabel('Apply tax').check();

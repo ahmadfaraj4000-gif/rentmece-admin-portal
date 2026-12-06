@@ -10579,8 +10579,8 @@ function RentalChargeManager({ depositAllocations = [], rental, charges = [], se
       return <div className="row-actions charge-row-tools">
         <button type="button" disabled={Boolean(waivingId)} onClick={() => waiveCharge(charge)}>{waivingId === charge.id ? 'Waiving…' : 'Waive remaining'}</button>
         {changeAdditionalCharge && editableCharge(charge) && <>
-          <button type="button" className="charge-icon" title="Edit charge" aria-label={`Edit ${charge.name}`} disabled={Boolean(waivingId)} onClick={() => setChargeAction({ charge, action: 'edit' })}><Pencil size={15}/></button>
-          <button type="button" className="charge-icon delete-charge" title="Delete charge" aria-label={`Delete ${charge.name}`} disabled={Boolean(waivingId)} onClick={() => setChargeAction({ charge, action: 'delete' })}><X size={16}/></button>
+          <button type="button" className="charge-icon" title="Edit charge" aria-label={`Edit ${charge.name}`} disabled={Boolean(waivingId)} onClick={() => setChargeAction({ charge, action: 'edit' })}><Pencil size={28}/></button>
+          <button type="button" className="charge-icon delete-charge" title="Delete charge" aria-label={`Delete ${charge.name}`} disabled={Boolean(waivingId)} onClick={() => setChargeAction({ charge, action: 'delete' })}><X size={28} viewBox="4 4 16 16"/></button>
         </>}
       </div>;
     }

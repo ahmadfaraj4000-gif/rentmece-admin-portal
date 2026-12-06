@@ -238,7 +238,9 @@
 
 .rental-ledger-workspace .manual-charge-row .charge-row-tools { display:flex; align-items:center; gap:3px; }
 .rental-ledger-workspace .charge-row-tools button { min-height:32px; width:auto; padding:4px 8px; font-size:13px; }
-.rental-ledger-workspace .charge-row-tools .charge-icon { display:inline-grid; place-items:center; width:32px; padding:0; border-color:transparent; background:transparent; color:var(--ui-muted); }
+.rental-ledger-workspace .charge-row-tools .charge-icon { position:relative; display:inline-grid; place-items:center; width:32px; padding:0; border-color:transparent; background:transparent; color:var(--ui-muted); }
+/* Center against the button itself, independent of inherited row-action padding. */
+.rental-ledger-workspace .charge-row-tools .charge-icon > svg { position:absolute; inset:0; margin:auto; width:28px; height:28px; max-width:none; pointer-events:none; }
 .rental-ledger-workspace .charge-icon:hover { color:var(--ui-ink); background:var(--ui-surface-subtle); }
 .rental-ledger-workspace .delete-charge:hover { color:#962e26; background:#fff1ef; }
 .additional-charge-dialog { width:min(390px,calc(100vw - 32px)); padding:22px; border:1px solid var(--ui-line); border-radius:12px; color:var(--ui-ink); }
