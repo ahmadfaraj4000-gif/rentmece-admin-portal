@@ -235,3 +235,18 @@
 .stripe-action-row > :is(button,a):focus-visible { outline: 2px solid currentColor; outline-offset: 2px; box-shadow: 0 0 0 4px #30664b; }
 .stripe-cancel-area { border-top: 1px solid var(--ui-line,#d8e2dd); padding-top: 8px; margin-top: 16px; }
 @media (max-width: 520px) { .stripe-action-row > .stripe-primary { width: 100%; } }
+
+.rental-ledger-workspace .manual-charge-row .charge-row-tools { display:flex; align-items:center; gap:3px; }
+.rental-ledger-workspace .charge-row-tools button { min-height:32px; width:auto; padding:4px 8px; font-size:13px; }
+.rental-ledger-workspace .charge-row-tools .charge-icon { display:inline-grid; place-items:center; width:32px; padding:0; border-color:transparent; background:transparent; color:var(--ui-muted); }
+.rental-ledger-workspace .charge-icon:hover { color:var(--ui-ink); background:var(--ui-surface-subtle); }
+.rental-ledger-workspace .delete-charge:hover { color:#962e26; background:#fff1ef; }
+.additional-charge-dialog { width:min(390px,calc(100vw - 32px)); padding:22px; border:1px solid var(--ui-line); border-radius:12px; color:var(--ui-ink); }
+.additional-charge-dialog::backdrop { background:#18213066; }
+.additional-charge-dialog form, .additional-charge-dialog label { display:grid; gap:6px; }
+.additional-charge-dialog form { gap:14px; }
+.additional-charge-dialog :is(h2,p) { margin:0; }
+.additional-charge-dialog h2 { font-size:20px; }
+.additional-charge-dialog .charge-tax-option, .additional-charge-dialog footer { display:flex; align-items:center; gap:8px; }
+.additional-charge-dialog input[type=checkbox] { width:auto; }
+.additional-charge-dialog footer { justify-content:flex-end; }
