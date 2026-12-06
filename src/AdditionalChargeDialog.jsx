@@ -46,7 +46,7 @@ export function AdditionalChargeDialog({ charge, action, onChange, onClose, mone
         <p aria-live="polite">Revised total: {money((cents + (taxable ? Math.round(cents * .0635) : 0)) / 100)}</p>
       </> : <p>{charge.name} · {money(charge.total_amount)} will be removed from this rental.</p>}
       {error && <p role="alert" className="form-error">{error}</p>}
-      <footer><button type="button" autoFocus={!editing} disabled={busy} onClick={onClose}>Cancel</button>
+      <footer><button type="button" className="secondary-btn" autoFocus={!editing} disabled={busy} onClick={onClose}>Cancel</button>
         <button className={editing ? 'primary-btn' : 'reject'} disabled={busy || (editing && !name.trim())}>{busy ? 'Saving…' : editing ? 'Save changes' : 'Delete charge'}</button></footer>
     </form>
   </dialog>, document.body);

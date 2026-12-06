@@ -249,6 +249,8 @@
 .additional-charge-dialog form { gap:14px; }
 .additional-charge-dialog :is(h2,p) { margin:0; }
 .additional-charge-dialog h2 { font-size:20px; }
-.additional-charge-dialog .charge-tax-option, .additional-charge-dialog footer { display:flex; align-items:center; gap:8px; }
+.additional-charge-dialog .charge-tax-option { display:flex; align-items:center; gap:8px; }
 .additional-charge-dialog input[type=checkbox] { width:auto; }
-.additional-charge-dialog footer { justify-content:flex-end; }
+.additional-charge-dialog footer { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; width:min(100%,236px); justify-self:end; }
+.additional-charge-dialog footer > button { display:grid; place-items:center; box-sizing:border-box; width:100%; min-height:40px; padding:8px; border-radius:7px; }
+.additional-charge-dialog footer .secondary-btn { background:#fff; color:#202735; border:1px solid #a5adb6; }

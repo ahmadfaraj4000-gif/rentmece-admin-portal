@@ -72,6 +72,12 @@ try{
   }
   await page.getByRole('button',{name:'Edit Bridge toll'}).click();
   const dialog=page.getByRole('dialog',{name:'Edit additional charge'});
+  const cancelButton = dialog.getByRole('button',{name:'Cancel'});
+  const cancelBox = await cancelButton.boundingBox();
+  const saveBox = await dialog.getByRole('button',{name:'Save changes'}).boundingBox();
+  assert.equal(cancelBox.width, saveBox.width);
+  assert.equal(cancelBox.height, saveBox.height);
+  assert.equal(await cancelButton.evaluate(b=>getComputedStyle(b).backgroundColor), 'rgb(255, 255, 255)');
   await dialog.getByLabel('Apply tax').check();
   await dialog.getByText('Revised total: $27.65').waitFor();
   await dialog.getByLabel('Apply tax').uncheck();
