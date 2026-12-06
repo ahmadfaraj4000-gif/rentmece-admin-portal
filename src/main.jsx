@@ -1838,12 +1838,12 @@ function App() {
           refreshAfterSavedTask();
         }
       }
-      const { error } = await supabase.rpc('admin_cancel_rental', {
+      const { data, error } = await supabase.rpc('admin_cancel_rental', {
         p_rental_id: id,
         p_reason: options.reason || 'Cancelled by admin',
       });
       if (error) { notify(error.message, 'error'); return false; }
-      applyLocalStatus();
+      applyLocalStatus(data || {checkout_expires_at:null, payment_due_at:null});
       notify(rentalTransitionNotice(rental, 'cancelled'), 'success');
       return true;
     }
