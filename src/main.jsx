@@ -331,7 +331,7 @@ function vehicleImageKey(value) {
 
 function createEmptyVehicleForm() {
   return {
-    name: '', brand: '', model: '', model_year: '', vehicle_type: '', plate_number: '', vin: '',
+    name: '', brand: '', model: '', model_year: '', vehicle_type: '', public_filters: null, plate_number: '', vin: '',
     agreed_vehicle_value: '', daily_rate: '', security_deposit: String(DEFAULT_NEW_VEHICLE_DEPOSIT),
     status: 'available', published: false, description: '', features: '', image_urls: '',
     original_mileage: '', current_mileage: '', maintenance_interval_miles: String(DEFAULT_MAINTENANCE_INTERVAL),
@@ -2900,6 +2900,7 @@ function App() {
       model: vehicle.model || '',
       model_year: vehicle.model_year ?? '',
       vehicle_type: String(vehicle.vehicle_type || '').trim().toLowerCase(),
+      public_filters: vehicle.public_filters ?? null,
       plate_number: vehicle.plate_number || '',
       vin: vehicle.vin || '',
       agreed_vehicle_value: vehicle.agreed_vehicle_value ?? '',
@@ -7211,7 +7212,9 @@ function Vehicles({ operationsStaff, vehicles, maintenanceSchedules = [], mainte
           <div className="vehicle-form-card-heading"><strong>Description</strong><span>Add useful customer-facing context or internal inventory notes.</span></div>
           <textarea placeholder="Describe the vehicle, condition, or important rental notes…" maxLength="600" value={vehicleForm.description} onChange={(e)=>update('description', e.target.value)} />
         </section>
-        <VehicleFeatureChecklist value={vehicleForm.features} onChange={(value)=>update('features', value)} alwaysVisible prominent />
+        <VehicleFeatureChecklist value={vehicleForm.features} onChange={(value)=>update('features', value)} alwaysVisible prominent>
+          <VehiclePublicFilters form={vehicleForm} onChange={(values) => update('public_filters', values)} />
+        </VehicleFeatureChecklist>
         <label className="vehicle-photo-upload">
           <span><ImagePlus size={18}/> {imageUploadBusy ? 'Compressing pictures…' : 'Add vehicle pictures'}</span>
           <input type="file" multiple accept="image/jpeg,image/png,image/webp" disabled={imageUploadBusy} onChange={(event) => {
@@ -7297,7 +7300,9 @@ function Vehicles({ operationsStaff, vehicles, maintenanceSchedules = [], mainte
               <div className="vehicle-form-card-heading"><strong>Description</strong><span>Add useful customer-facing context or internal inventory notes.</span></div>
               <textarea placeholder="Describe the vehicle, condition, or important rental notes…" maxLength="600" value={editVehicleForm.description} onChange={(event)=>updateEdit('description', event.target.value)} />
             </section>
-            <VehicleFeatureChecklist value={editVehicleForm.features} onChange={(value)=>updateEdit('features', value)} />
+            <VehicleFeatureChecklist value={editVehicleForm.features} onChange={(value)=>updateEdit('features', value)}>
+              <VehiclePublicFilters form={editVehicleForm} onChange={(values) => updateEdit('public_filters', values)} />
+            </VehicleFeatureChecklist>
           </div>
           <section id={`vehicle-maintenance-${editingVehicle.id}`} className="vehicle-editor-maintenance-section" aria-label={`${editingVehicle.name} maintenance and service`}>
             <MaintenanceCommandCenter
@@ -7507,7 +7512,40 @@ function VehiclePhotoManager({ vehicleName, value, onChange }) {
   </div>;
 }
 
-function VehicleFeatureChecklist({ value, onChange, initiallyOpen = false, prominent = false, alwaysVisible = false }) {
+const PUBLIC_VEHICLE_CATEGORIES = ['SUV', 'Sedan', 'Truck', 'Van', 'Luxury'];
+
+function VehiclePublicFilters({ form, onChange }) {
+  const brand = form.brand.trim();
+  const type = form.vehicle_type.toLowerCase();
+  const recommended = [brand, ...PUBLIC_VEHICLE_CATEGORIES.filter(label => type.includes(label.toLowerCase()))].filter(Boolean);
+  const recommendedKeys = recommended.map(label => label.toLowerCase());
+  const selected = form.public_filters ?? recommendedKeys;
+  const options = new Map([...PUBLIC_VEHICLE_CATEGORIES, ...recommended].map(label => [label.toLowerCase(), label]));
+  for (const key of selected) {
+    if (!options.has(key)) options.set(key, key);
+  }
+  const otherFilters = [...options].filter(([key]) => !recommendedKeys.includes(key)).map(([, label]) => label);
+
+  return <section className="vehicle-public-filters" aria-label="Cars page filters">
+    <div className="vehicle-form-card-heading"><strong>Cars page filters</strong><span>Choose where this vehicle appears on the Cars page.</span></div>
+    {[['Recommended for this vehicle', recommended], ['Other filters', otherFilters]].map(([heading, labels]) =>
+      labels.length > 0 && <div className="vehicle-filter-row" key={heading}>
+        <strong>{heading}</strong>
+        <div>{labels.map(label => {
+          const key = label.toLowerCase();
+          const checked = selected.includes(key);
+          return <label key={key} className="vehicle-feature-option">
+            <input type="checkbox" checked={checked} onChange={() => onChange(checked
+              ? selected.filter(value => value !== key)
+              : [...selected, key])} />
+            <span>{label}</span>
+          </label>;
+        })}</div>
+      </div>)}
+  </section>;
+}
+
+function VehicleFeatureChecklist({ children, value, onChange, initiallyOpen = false, prominent = false, alwaysVisible = false }) {
   const [isOpen, setIsOpen] = useState(initiallyOpen);
   const features = linesToList(value);
   const selected = new Set(features);
@@ -7528,6 +7566,7 @@ function VehicleFeatureChecklist({ value, onChange, initiallyOpen = false, promi
   }
 
   const options = <>
+    {children}
     <div className="vehicle-feature-groups">
       {VEHICLE_FEATURE_GROUPS.map((group) => <section key={group.label}>
         <strong>{group.label}</strong>
