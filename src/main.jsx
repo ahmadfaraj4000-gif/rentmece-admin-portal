@@ -7583,7 +7583,7 @@ function VehicleFeatureChecklist({ children, value, onChange, initiallyOpen = fa
       <textarea placeholder="One per line, for example panoramic roof or premium sound" maxLength="800" value={listToLines(customFeatures)} onChange={(event) => emit(selected, linesToList(event.target.value))} />
     </label>
   </>;
-  const heading = <><span><strong>Features &amp; equipment</strong><em>Check every feature customers should see on this vehicle.</em></span><small>{selected.size} selected</small></>;
+  const heading = <><span><strong>Features &amp; equipment</strong><em>Choose Cars page filters and the equipment customers see.</em></span><small>{selected.size} selected</small></>;
 
   if (alwaysVisible) {
     return <div className="new-vehicle-feature-section" aria-label="Vehicle features and equipment">
@@ -7593,7 +7593,9 @@ function VehicleFeatureChecklist({ children, value, onChange, initiallyOpen = fa
   }
 
   return <details className={`vehicle-feature-picker ${prominent ? 'prominent' : ''}`} open={isOpen} onToggle={(event) => setIsOpen(event.currentTarget.open)}>
-    <summary>{heading}</summary>
+    <summary>{heading}<b className="vehicle-feature-disclosure">
+      {isOpen ? 'Collapse' : 'Expand'} <ChevronDown size={16} aria-hidden="true" />
+    </b></summary>
     {options}
   </details>;
 }
