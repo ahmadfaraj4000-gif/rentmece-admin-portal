@@ -7513,11 +7513,14 @@ function VehiclePhotoManager({ vehicleName, value, onChange }) {
 }
 
 const PUBLIC_VEHICLE_CATEGORIES = ['SUV', 'Sedan', 'Truck', 'Van', 'Luxury'];
+const LUXURY_BRANDS = new Set(['audi', 'bmw', 'mercedes', 'mercedes-benz', 'mercedes benz']);
 
 function VehiclePublicFilters({ form, onChange }) {
   const brand = form.brand.trim();
   const type = form.vehicle_type.toLowerCase();
-  const recommended = [brand, ...PUBLIC_VEHICLE_CATEGORIES.filter(label => type.includes(label.toLowerCase()))].filter(Boolean);
+  const recommended = [brand, ...PUBLIC_VEHICLE_CATEGORIES.filter(label =>
+    type.includes(label.toLowerCase()) || (label === 'Luxury' && LUXURY_BRANDS.has(brand.toLowerCase()))
+  )].filter(Boolean);
   const recommendedKeys = recommended.map(label => label.toLowerCase());
   const selected = form.public_filters ?? recommendedKeys;
   const options = new Map([...PUBLIC_VEHICLE_CATEGORIES, ...recommended].map(label => [label.toLowerCase(), label]));
