@@ -10496,3 +10496,27 @@ input[type="radio"] {
 .toll-evidence summary {cursor:pointer;color:#444;font-size:.85rem}
 .toll-evidence[open] .tollspot-transaction-details {padding:12px 0}
 @media(max-width:620px){.toll-work-summary small{margin-left:0}.toll-work-summary{align-items:flex-start;flex-direction:column}}
+
+.ez-import {border:1px solid #cbd9d1;background:#f4f8f5;border-radius:12px;overflow:hidden;color:#172c21;margin:0 0 16px}
+.ez-import-main {display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:start;gap:14px;padding:18px}
+.ez-import-icon {display:grid;place-items:center;width:42px;height:42px;border-radius:10px;background:#dcece2;color:#17633e}
+.ez-import-content h3,.ez-import h4 {margin:0;color:#172c21}
+.ez-import-content p,.ez-import-result p {max-width:72ch;margin:5px 0 12px;color:#43564a;font-size:.9rem;line-height:1.45}
+.ez-actions,.ez-import button {display:inline-flex;align-items:center;gap:8px}
+.ez-actions {display:flex;flex-wrap:wrap;justify-content:flex-start}
+.ez-import .primary-btn,.ez-import .secondary-btn {width:auto;min-height:38px;margin:0;padding:8px 14px;border-radius:7px;font-weight:650}
+.ez-import .primary-btn {background:#17653f;color:white;border:1px solid #17653f}
+.ez-import .secondary-btn {background:white;color:#24543b;border:1px solid #bdcfc3}
+.ez-export-guide {font-size:.85rem;max-width:290px}
+.ez-export-guide summary,.ez-import-result summary {cursor:pointer;color:#225b3b;font-weight:650}
+.ez-export-guide summary {display:flex;gap:6px;align-items:center}
+.ez-export-guide ol {padding-left:18px;line-height:1.55}
+.ez-selected,.ez-import-result h4 {display:flex;align-items:center;gap:8px}
+.ez-selected {font-size:.85rem;margin:8px 0;overflow-wrap:anywhere}
+.ez-selected span,.ez-archive-row small {color:#516258}
+.ez-import-result,.ez-archive,.ez-error {background:#fff;border-top:1px solid #d6e1d9;padding:16px 18px}
+.ez-error {color:#8f251a;margin:0}
+.ez-import-result details {margin-top:12px}
+.ez-archive-row {display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #e4ebe7}
+.ez-archive-row strong,.ez-archive-row small {display:block;overflow-wrap:anywhere;font-size:.85rem}
+@media(max-width:760px){.ez-import-main{grid-template-columns:minmax(0,1fr);gap:10px}.ez-import-icon{display:none}.ez-export-guide{max-width:none}.ez-archive-row{flex-wrap:wrap}}
