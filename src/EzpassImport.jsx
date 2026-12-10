@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { readEzpassCsv } from './lib/ezpassCsv.js';
 import { supabase } from './lib/supabase';
 
@@ -10,28 +10,14 @@ function CrossingTable({ rows }) {
   </table></div>;
 }
 
-export function EzpassImport() {
+export function EzpassImport({ onImported }) {
   const [file,setFile]=useState(null);
   const [source,setSource]=useState([]);
   const [preview,setPreview]=useState([]);
   const [saved,setSaved]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
-  const [historyError,setHistoryError]=useState('');
-  const [history,setHistory]=useState([]);
-  const [page,setPage]=useState(0);
-  const [revision,refresh]=useState(0);
   const [previewPage,setPreviewPage]=useState(0);
-  useEffect(()=>{
-    let active=true;
-    setHistoryError('');
-    supabase.rpc('admin_ezpass_history',{p_offset:page*50}).then(({data,error})=>{
-      if (!active) return;
-      setHistory(data || []);
-      if(error) setHistoryError(error.message);
-    });
-    return ()=>{active=false;};
-  },[page,revision]);
   async function process(save) {
     setBusy(true);setError('');
     try {
@@ -40,17 +26,16 @@ export function EzpassImport() {
       const {data,error}=await supabase.rpc('admin_ezpass_import',{p_rows:rows,p_save:save});
       if(error) throw error;
       setSource(rows);setPreview(data);setPreviewPage(0);setSaved(save);
-      if(save) {setPage(0);refresh(r=>r+1);}
+      if(save) await onImported();
     } catch(err) {setError(err.message || 'Import failed. Try the original CSV again.');}
     finally {setBusy(false);}
   }
   const counts=preview.reduce((acc,r)=>({...acc,[r.status]:(acc[r.status]||0)+1}),{});
   const eligible=preview.filter(r=>r.status==='Assigned' || r.status.startsWith('Unassigned:') || r.status==='Possible TollSpot overlap');
   const total=eligible.reduce((c,r)=>c+Math.round(100*Math.abs(Number(r.amount.replace('$','')))),0);
-  return <section className="panel">
-    <h3>Import E-ZPass NY tolls</h3>
+  return <details className="ezpass-upload"><summary>Import E-ZPass NY CSV</summary><div className="ezpass-upload-body">
     <p>In E-ZPass NY, open Transactions, select Posted Date, filter the date range, and export the CSV. Keep each range under 30 days. Upload the original file, including any overlapping dates.</p>
-    <p>Preview checks each crossing against TollSpot and rental possession times. Uncertain matches stay unassigned. This import records tolls for reporting without creating customer charges.</p>
+    <p>Preview checks each crossing against TollSpot and rental possession times. Uncertain matches stay unassigned. Imported tolls appear in the attribution queue. Open a matched toll to create its charge, or review an unassigned crossing.</p>
     <div className="row-actions"><input type="file" accept=".csv,text/csv" aria-label="E-ZPass transaction CSV" disabled={busy}
       onChange={e=>{setFile(e.target.files[0]);setPreview([]);setSource([]);setError('');setSaved(false);}}/>
       <button className="secondary-btn" disabled={!file || busy} onClick={()=>process(false)}>Preview CSV</button>
@@ -64,11 +49,5 @@ export function EzpassImport() {
       {preview.length>25 && <div className="row-actions"><button disabled={!previewPage} onClick={()=>setPreviewPage(p=>p-1)}>Previous rows</button>
         <span>Page {previewPage+1} of {Math.ceil(preview.length/25)}</span><button disabled={(previewPage+1)*25>=preview.length} onClick={()=>setPreviewPage(p=>p+1)}>Next rows</button></div>}
     </div>}
-    <details><summary>Imported E-ZPass tolls</summary>
-      <p>When TollSpot reports the same crossing, the imported row shows its overlap status here. Use the TollSpot queue for billing.</p>
-      {historyError ? <p role="alert">{historyError}</p> : history.length ? <CrossingTable rows={history}/> : <p>No imported tolls on this page.</p>}
-      {(page>0 || history.length===50) && <div className="row-actions"><button disabled={!page} onClick={()=>setPage(p=>p-1)}>Previous 50</button>
-        <button disabled={history.length<50} onClick={()=>setPage(p=>p+1)}>Next 50</button></div>}
-    </details>
-  </section>;
+    </div></details>;
 }

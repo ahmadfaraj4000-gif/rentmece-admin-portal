@@ -4521,7 +4521,7 @@ function App() {
         {activeTab === 'queue' && <OperationsQueue queue={operationsQueue} updateRentalStatus={canUsePermission('rental.edit') ? updateRentalStatus : null} recordTestPayment={canUsePermission('payment.collect') && canUsePermission('reports.financial') ? recordTestPayment : null} openDocument={openDocument} markDocument={canUsePermission('rental.edit') ? markDocument : null} decideExtension={canUsePermission('rental.edit') ? decideExtension : null} recordExtensionPayment={canUsePermission('payment.collect') && canUsePermission('reports.financial') ? recordExtensionPayment : null} depositTasks={canUsePermission('reports.financial') ? depositActionTasks : []} rentals={rentals} depositAllocations={canUsePermission('reports.financial') ? depositAllocations : []} onStripeRefund={canUsePermission('deposit.resolve') && canUsePermission('reports.financial') ? releaseSecurityDeposit : null} onExternalRefund={canUsePermission('deposit.resolve') && canUsePermission('reports.financial') ? recordExternalDepositRelease : null} onEscalate={canUsePermission('deposit.resolve') && canUsePermission('reports.financial') ? escalateDepositTask : null} onOpenRental={openRentalCard} />}
         {activeTab === 'payments' && <PaymentActivity client={supabase} revision={historyRevision} filter={paymentFilter} type={paymentTypeFilter}
           render={activity => <PaymentsTab canViewFinancialSummary={canViewFinancialSummaryForEmail(session.user.email)} {...activity} revenueRefreshKey={historyRevision} accountEmail={session.user.email} paymentFilter={paymentFilter} setPaymentFilter={setPaymentFilter} paymentTypeFilter={paymentTypeFilter} setPaymentTypeFilter={setPaymentTypeFilter} rentals={[]} onOpenRental={openRentalCard}/>}/>}
-        {activeTab === 'tolls' && <TollsTab rentals={rentals} notify={notify} />}
+        {activeTab === 'tolls' && <TollsTab notify={notify} canCharge={canUsePermission('charge.manage')} onOpenRental={canAccessAdminTab('rentals') ? openRentalCard : null} />}
         {activeTab === 'tickets' && <TicketResolution focusId={ticketFocusId} canFlagCustomer={canUsePermission('ticket.manage') && canUsePermission('customer.manage')} canManage={canUsePermission('ticket.manage')} canOpenRental={canAccessAdminTab('rentals')} refreshKey={ticketRefreshKey} onOpenRental={openRentalCard} />}
         {activeTab === 'calendar' && <FleetCalendar vehicles={vehicles} rentals={rentals} availabilityBlocks={availabilityBlocks} availabilityBlockForm={availabilityBlockForm} setAvailabilityBlockForm={setAvailabilityBlockForm} editingAvailabilityBlockId={editingAvailabilityBlockId} availabilitySaving={availabilitySaving} availabilityTypes={availabilityTypes} createAvailabilityBlock={createAvailabilityBlock} createAvailabilityPaintBlock={createAvailabilityPaintBlock} updateAvailabilityBlock={updateAvailabilityBlock} editAvailabilityBlock={editAvailabilityBlock} deleteAvailabilityBlock={deleteAvailabilityBlock} />}
         {activeTab === 'available-cars' && canAccessAdminTab('available-cars') && (
@@ -4895,7 +4895,7 @@ function tollRentalCandidates(transaction, rentals = [], assignments = [], searc
     });
 }
 
-function TollsTab({ notify }) {
+function TollsTab({ notify, canCharge, onOpenRental }) {
   const [rentals,setCandidateRentals]=useState([]);
   const [candidateState,setCandidateState]=useState({loading:false,error:'',has_more:false});
   const [candidateOffset,setCandidateOffset]=useState(0);
@@ -4914,6 +4914,8 @@ function TollsTab({ notify }) {
   const [loadError, setLoadError] = useState('');
   const [connection, setConnection] = useState(null);
   const [statusFilter, setStatusFilter] = useState('all');
+  const [chargeReviewId,setChargeReviewId]=useState('');
+  const [overlapNotes,setOverlapNotes]=useState({});
   const [transponderSelections, setTransponderSelections] = useState({});
   const [rentalReviewId, setRentalReviewId] = useState('');
   const [rentalSelections, setRentalSelections] = useState({});
@@ -4951,6 +4953,8 @@ function TollsTab({ notify }) {
   function readTollPage() {
     let request=supabase.from('admin_tollspot_transactions').select('*').order('occurred_at',{ascending:false}).order('id',{ascending:false});
     if(statusFilter==='open') request=request.in('status',['received','needs_review','matched']);
+    else if(statusFilter==='needs_review') request=request.in('status',['received','needs_review']);
+    else if(statusFilter==='duplicates') request=request.like('ignored_reason','Duplicate review:%');
     else if(statusFilter!=='all') request=request.eq('status',statusFilter);
     return request.range(transactionOffset,transactionOffset+50);
   }
@@ -5127,6 +5131,18 @@ function TollsTab({ notify }) {
     await loadTollspotData({ silent: true });
   }
 
+  async function runQueueAction(rpc, args, message) {
+    if (busy) return;
+    setBusy(rpc);
+    try {
+      const {error}=await supabase.rpc(rpc,args);
+      if(error) throw error;
+      notify(message,'success');
+      setChargeReviewId('');
+    } catch(error) { notify(error.message || 'Toll action failed.'); }
+    finally { setBusy(''); await loadTollspotData({silent:true}); }
+  }
+
   const selectedVehicle = fleet.find((item) => item.id === selectedVehicleId);
   const openStatuses = new Set(['received', 'needs_review', 'matched']);
   const visibleTransactions = transactions.filter((item) =>
@@ -5134,7 +5150,7 @@ function TollsTab({ notify }) {
       ? true
       : statusFilter === 'open'
         ? openStatuses.has(item.status)
-        : item.status === statusFilter
+        : statusFilter === 'needs_review' ? ['received','needs_review'].includes(item.status) : statusFilter === 'duplicates' ? item.ignored_reason?.startsWith('Duplicate review:') : item.status === statusFilter
   );
   const mappingByVehicle = new Map(mappings.map((mapping) => [mapping.vehicle_id, mapping]));
   const transponderByVehicle = new Map(verifiedTransponders.map((mapping) => [mapping.vehicle_id, mapping]));
@@ -5146,8 +5162,109 @@ function TollsTab({ notify }) {
   return <section className="tollspot-command-center">
     {loadError && <div className="data-health-banner error"><AlertTriangle size={18}/><div><strong>TollSpot data could not load</strong><span>{loadError}</span></div></div>}
 
-    <EzpassImport/>
-    <div className="tollspot-summary-grid">
+    <Panel title="Toll Attribution Queue" eyebrow="Vehicle + Customer Verification">
+      <EzpassImport onImported={async()=>{setStatusFilter('all');setTransactionOffset(0);await loadTollspotData({silent:true});}}/>
+      <div className="filter-row tollspot-filter-row">
+        {Object.entries({all:'All tolls',needs_review:'Needs review',matched:'Ready to charge',charge_created:'Charge created',paid:'Paid',duplicates:'Duplicate review',ignored:'Ignored'}).map(([status,label]) =>
+          <button type="button" key={status} className={statusFilter===status?'active':''} aria-pressed={statusFilter===status} onClick={()=>{setStatusFilter(status);setTransactionOffset(0);setRentalReviewId('');setChargeReviewId('');}}>{label}</button>)}
+      </div>
+      {!visibleTransactions.length && <p className="muted">No crossings in this view.</p>}
+      <div className="row-actions"><button disabled={loading || transactionOffset===0} onClick={()=>{setTransactionOffset(value=>Math.max(0,value-50));setRentalReviewId('');}}>Previous</button><span>{transactions.length ? transactionOffset+1 : 0}–{transactionOffset+transactions.length}</span><button disabled={loading || !transactionHasMore} onClick={()=>{setTransactionOffset(value=>value+50);setRentalReviewId('');}}>Next</button></div>
+      <div className="tollspot-transaction-list">
+        {visibleTransactions.map((transaction) => {
+          const localVehicle = fleetById.get(transaction.vehicle_id);
+          const missingVehicle = !transaction.vehicle_id;
+          const reviewOpen = rentalReviewId === transaction.id;
+          const candidateSearch = rentalSearches[transaction.id] || '';
+          const candidates = reviewOpen ? tollRentalCandidates(transaction, rentals, vehicleAssignments, candidateSearch) : [];
+          const displayedCandidates = candidates;
+          const selectedCandidate = candidates.find((candidate) => candidate.rental.id === rentalSelections[transaction.id]);
+          const canAssign = canCharge && ['received', 'needs_review', 'matched'].includes(transaction.status);
+          const imported=transaction.tollspot_transaction_id?.startsWith('ezpass-ny-');
+          const held=transaction.ignored_reason?.startsWith('Duplicate review:');
+          const ready=transaction.status==='matched' && transaction.rental_id;
+          return <article key={transaction.id} className="toll-work-item">
+            <div className="tollspot-transaction-heading">
+              <div><strong>{money(transaction.total_amount)} • {transaction.agency || 'Toll agency'}</strong><span>{transaction.exit_location || transaction.entry_location || 'Location unavailable'} • {formatEasternDateTime(transaction.occurred_at)}</span></div>
+              <span className={`fleet-status-badge ${transaction.status === 'matched' ? 'available' : transaction.status === 'needs_review' ? 'maintenance' : 'reserved'}`}>{held?'Duplicate review':ready?'Ready to charge':prettyStatus(transaction.status)}</span>
+            </div>
+            <div className="toll-work-summary"><strong>{transaction.vehicle_name || localVehicle?.name || 'Vehicle unidentified'}</strong>
+              <span>{transaction.rental_id ? (transaction.customer_name || transaction.customer_email || 'Matched rental') : 'Rental unassigned'}</span>
+              <small>{imported?'E-ZPass NY · lane '+transaction.tollspot_transaction_id.slice('ezpass-ny-'.length):'TollSpot · '+transaction.tollspot_transaction_id}</small></div>
+            {transaction.rental_id && onOpenRental && <button type="button" className="secondary-btn toll-open-rental" onClick={()=>onOpenRental(transaction.rental_id)}>Open rental</button>}
+            {transaction.review_reason && <p className="toll-work-reason">{transaction.review_reason}</p>}
+            {transaction.ignored_reason && <p className="toll-work-reason">{transaction.ignored_reason}</p>}
+            <details className="toll-evidence"><summary>Crossing details</summary>
+            <div className="tollspot-transaction-details">
+              <span><strong>Fleet car:</strong> {transaction.vehicle_name || localVehicle?.name || 'Unidentified — do not charge'}</span>
+              <span><strong>Plate:</strong> {transaction.license_plate || transaction.vehicle_plate_number || localVehicle?.plate_number || 'Not supplied'}</span>
+              <span><strong>Full transponder:</strong> {transaction.transponder_number ? <code>{transaction.transponder_number}</code> : 'Not supplied'}</span>
+              <span><strong>Provider vehicle:</strong> {transaction.tollspot_vehicle_id ? `#${transaction.tollspot_vehicle_id}` : 'Not supplied'}</span>
+              <span><strong>Rental/customer:</strong> {transaction.rental_id ? `${transaction.customer_name || transaction.customer_email || 'Customer'} • ${String(transaction.rental_id).slice(0, 8)}` : 'No possession match'}</span>
+              <span><strong>Match:</strong> {transaction.match_method ? prettyStatus(transaction.match_method) : 'Unmatched'} • provider transaction #{transaction.tollspot_transaction_id}</span>
+              <span><strong>Toll/exit time:</strong> {formatEasternDateTime(transaction.occurred_at) || 'Not supplied'}</span>
+              <span><strong>Entry time:</strong> {formatEasternDateTime(transaction.entry_at) || 'Not supplied'}</span>
+              <span><strong>Provider posted:</strong> {imported ? new Date(transaction.posted_at).toLocaleDateString('en-US',{timeZone:'America/New_York'}) : formatEasternDateTime(transaction.posted_at) || 'Not supplied'}</span>
+              <span><strong>Route:</strong> {[transaction.entry_location, transaction.exit_location].filter(Boolean).join(' → ') || 'Not supplied'}</span>
+            </div></details>
+            {held && canCharge && <div className="tollspot-rental-review"><label>What identifies these as the same or separate crossings?
+              <input value={overlapNotes[transaction.id] || ''} onChange={e=>setOverlapNotes({...overlapNotes,[transaction.id]:e.target.value})}/></label>
+              <div className="row-actions">{[false,true].map(distinct=><button key={String(distinct)} className="secondary-btn" disabled={Boolean(busy) || (overlapNotes[transaction.id]||'').trim().length<10}
+                onClick={()=>runQueueAction('admin_resolve_toll_overlap',{p_id:transaction.id,p_distinct:distinct,p_note:overlapNotes[transaction.id]},distinct?'Released for rental review.':'Duplicate confirmed.')}>{distinct?'Release for rental review':'Confirm duplicate'}</button>)}</div></div>}
+            {ready && canCharge && <div className="toll-charge-action">{chargeReviewId===transaction.id ? <>
+              <strong>Add {money(transaction.total_amount)} to {transaction.customer_name || 'this customer'}’s rental as a pending charge?</strong>
+              <button className="primary-btn" disabled={Boolean(busy)} onClick={()=>runQueueAction('admin_charge_matched_toll',{p_id:transaction.id,p_expected_rental:transaction.rental_id,p_expected_amount:transaction.total_amount},'Pending toll charge created.')}>Confirm charge</button>
+              <button className="secondary-btn" onClick={()=>setChargeReviewId('')}>Cancel</button></> :
+              <button className="primary-btn" onClick={()=>setChargeReviewId(transaction.id)}>Create {money(transaction.total_amount)} charge</button>}</div>}
+
+            {canAssign && missingVehicle && transaction.transponder_number && <div className="tollspot-transponder-assignment">
+              <label><span>Identify full transponder {transaction.transponder_number}</span><select value={transponderSelections[transaction.id] || ''} onChange={(event) => setTransponderSelections((current) => ({ ...current, [transaction.id]: event.target.value }))}><option value="">Choose the physical fleet car…</option>{fleet.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.name} • {vehicle.plate_number || 'no plate'}</option>)}</select></label>
+              <button type="button" className="approve" disabled={Boolean(busy) || !transponderSelections[transaction.id]} onClick={() => invokeTollspot('assign_transponder', { transponderNumber: transaction.transponder_number, vehicleId: transponderSelections[transaction.id] })}>{busy === 'assign_transponder' ? 'Verifying…' : 'Verify car & reprocess'}</button>
+            </div>}
+            {canAssign && <div className="tollspot-rental-review-actions">
+              <button type="button" className="secondary-btn" disabled={Boolean(busy)} onClick={() => setRentalReviewId((current) => current === transaction.id ? '' : transaction.id)}>{reviewOpen ? 'Close rental review' : ready ? 'Review rental match' : 'Assign to rental'}</button>
+
+            </div>}
+            {reviewOpen && <div className="tollspot-rental-review">
+              <div className="tollspot-review-evidence">
+                <strong>Match this exact toll</strong>
+                <span>{money(transaction.total_amount)} • {transaction.agency || 'Unknown agency'} • {formatEasternDateTime(transaction.occurred_at)}</span>
+                <span>Transponder: <code>{transaction.transponder_number || 'not supplied'}</code> • Plate: {transaction.license_plate || transaction.vehicle_plate_number || 'not supplied'}</span>
+                <span>Car: {transaction.vehicle_name || localVehicle?.name || 'provider did not identify it'} • Route: {[transaction.entry_location, transaction.exit_location].filter(Boolean).join(' → ') || 'not supplied'}</span>
+              </div>
+              <label className="tollspot-rental-search"><span>Search every rental</span><input type="search" placeholder="Customer, email, phone, rental ID, vehicle, or plate" value={candidateSearch} onChange={(event) => setRentalSearches((current) => ({ ...current, [transaction.id]: event.target.value }))}/></label>
+              <p>Ranked by recorded possession, vehicle and rental dates. Search all eligible rentals.</p>
+              {candidateState.error && <p role="alert">{candidateState.error}</p>}
+              <div className="row-actions"><button disabled={candidateState.loading || candidateOffset===0} onClick={()=>setCandidateOffset(value=>Math.max(0,value-50))}>Previous candidates</button><span>{candidateState.loading?'Loading candidates…':`${candidateOffset+1}–${candidateOffset+rentals.length}`}</span><button disabled={candidateState.loading || !candidateState.has_more} onClick={()=>setCandidateOffset(value=>value+50)}>More candidates</button></div>
+              <div className="tollspot-rental-candidates">
+                {!displayedCandidates.length && <p className="muted">No eligible rentals match this search.</p>}
+                {displayedCandidates.map((candidate) => {
+                  const rental = candidate.rental;
+                  const selected = rentalSelections[transaction.id] === rental.id;
+                  const incompatibleVehicle = Boolean(transaction.vehicle_id) && !candidate.sameVehicle;
+                  return <button type="button" key={rental.id} className={selected ? 'selected' : ''} disabled={incompatibleVehicle} title={incompatibleVehicle ? 'The provider identified a different car. Verify or correct the car before assigning this rental.' : ''} onClick={() => setRentalSelections((current) => ({ ...current, [transaction.id]: rental.id }))}>
+                    <span className="tollspot-candidate-heading"><strong>{rental.profiles?.full_name || 'Customer name unavailable'}</strong><em>{prettyStatus(rental.status)}</em></span>
+                    <span>{rental.profiles?.email || 'No email'} • {rental.profiles?.phone || 'No phone'}</span>
+                    <span><strong>{rental.vehicles?.name || 'Vehicle unavailable'}</strong> • plate {rental.vehicles?.plate_number || 'not saved'}</span>
+                    <span>{formatRentalDate(rental.pickup_date, rental.pickup_time)} → {formatRentalDate(rental.return_date, rental.return_time)}</span>
+                    <span className={candidate.sameVehicle && (candidate.insideBookedDates || candidate.exactPossession) ? 'strong-match' : ''}>{candidate.relationship}</span>
+                    {candidate.matchingAssignments.map((assignment) => <small key={`${assignment.vehicle_id}:${assignment.assigned_from}`}>Recorded possession of identified car: {formatEasternDateTime(assignment.assigned_from)} → {assignment.assigned_until ? formatEasternDateTime(assignment.assigned_until) : 'open-ended'} ({prettyStatus(assignment.source)})</small>)}
+                    <small>Rental ID: {rental.id}</small>
+                  </button>;
+                })}
+              </div>
+              {selectedCandidate && <div className="tollspot-selected-rental">
+                <strong>Selected: {selectedCandidate.rental.profiles?.full_name || selectedCandidate.rental.profiles?.email}</strong>
+                <span>{selectedCandidate.rental.vehicles?.name} • {formatRentalDate(selectedCandidate.rental.pickup_date, selectedCandidate.rental.pickup_time)} to {formatRentalDate(selectedCandidate.rental.return_date, selectedCandidate.rental.return_time)}</span>
+              </div>}
+              <label className="tollspot-verification-note"><span>How did you verify this customer and rental?</span><textarea rows="3" maxLength="500" placeholder="Example: Transponder 00811688812 is physically installed in Audi Q5 #225; customer had the vehicle when the toll occurred." value={rentalVerificationNotes[transaction.id] || ''} onChange={(event) => setRentalVerificationNotes((current) => ({ ...current, [transaction.id]: event.target.value.slice(0, 500) }))}/></label>
+              <button type="button" className="approve tollspot-assign-rental" disabled={Boolean(busy) || !rentalSelections[transaction.id] || String(rentalVerificationNotes[transaction.id] || '').trim().length < 1} onClick={() => assignTollToRental(transaction)}>{busy === `assign_rental:${transaction.id}` ? 'Assigning and creating charge…' : 'Confirm rental & create toll charge'}</button>
+            </div>}
+          </article>;
+        })}
+      </div>
+    </Panel>
+    <details className="toll-settings"><summary>Fleet enrollment and TollSpot settings</summary>    <div className="tollspot-summary-grid">
       <Panel title="API Connection" eyebrow="TollSpot Customer API">
         <div className="tollspot-connection-state">
           <span className={`fleet-status-badge ${connection?.connected ? 'available' : connection?.error ? 'unavailable' : 'reserved'}`}>
@@ -5202,88 +5319,7 @@ function TollsTab({ notify }) {
       </div>
     </Panel>
 
-    <Panel title="Toll Attribution Queue" eyebrow="Vehicle + Customer Verification">
-      <p className="muted">Every toll is visible. A customer charge is created only after the provider vehicle or verified transponder resolves to one fleet car and the toll time falls inside exactly one possession period.</p>
-      <div className="filter-row tollspot-filter-row">
-        {['open', 'matched', 'charge_created', 'paid', 'ignored', 'all'].map((status) => <button type="button" key={status} className={statusFilter === status ? 'active' : ''} onClick={() => {setStatusFilter(status);setTransactionOffset(0);setRentalReviewId('');}}>{prettyStatus(status)}</button>)}
-      </div>
-      {!visibleTransactions.length && <p className="muted">No TollSpot transactions in this view.</p>}
-      <div className="row-actions"><button disabled={loading || transactionOffset===0} onClick={()=>{setTransactionOffset(value=>Math.max(0,value-50));setRentalReviewId('');}}>Previous</button><span>{transactionOffset+1}–{transactionOffset+transactions.length}</span><button disabled={loading || !transactionHasMore} onClick={()=>{setTransactionOffset(value=>value+50);setRentalReviewId('');}}>Next</button></div>
-      <div className="tollspot-transaction-list">
-        {visibleTransactions.map((transaction) => {
-          const localVehicle = fleetById.get(transaction.vehicle_id);
-          const missingVehicle = !transaction.vehicle_id;
-          const reviewOpen = rentalReviewId === transaction.id;
-          const candidateSearch = rentalSearches[transaction.id] || '';
-          const candidates = reviewOpen ? tollRentalCandidates(transaction, rentals, vehicleAssignments, candidateSearch) : [];
-          const displayedCandidates = candidates;
-          const selectedCandidate = candidates.find((candidate) => candidate.rental.id === rentalSelections[transaction.id]);
-          const canAssign = ['received', 'needs_review', 'matched'].includes(transaction.status);
-          return <article key={transaction.id}>
-            <div className="tollspot-transaction-heading">
-              <div><strong>{money(transaction.total_amount)} • {transaction.agency || 'Toll agency'}</strong><span>{transaction.exit_location || transaction.entry_location || 'Location unavailable'} • {new Date(transaction.occurred_at).toLocaleString()}</span></div>
-              <span className={`fleet-status-badge ${transaction.status === 'matched' ? 'available' : transaction.status === 'needs_review' ? 'maintenance' : 'reserved'}`}>{prettyStatus(transaction.status)}</span>
-            </div>
-            <div className="tollspot-transaction-details">
-              <span><strong>Fleet car:</strong> {transaction.vehicle_name || localVehicle?.name || 'Unidentified — do not charge'}</span>
-              <span><strong>Plate:</strong> {transaction.license_plate || transaction.vehicle_plate_number || localVehicle?.plate_number || 'Not supplied'}</span>
-              <span><strong>Full transponder:</strong> {transaction.transponder_number ? <code>{transaction.transponder_number}</code> : 'Not supplied'}</span>
-              <span><strong>Provider vehicle:</strong> {transaction.tollspot_vehicle_id ? `#${transaction.tollspot_vehicle_id}` : 'Not supplied'}</span>
-              <span><strong>Rental/customer:</strong> {transaction.rental_id ? `${transaction.customer_name || transaction.customer_email || 'Customer'} • ${String(transaction.rental_id).slice(0, 8)}` : 'No possession match'}</span>
-              <span><strong>Match:</strong> {transaction.match_method ? prettyStatus(transaction.match_method) : 'Unmatched'} • provider transaction #{transaction.tollspot_transaction_id}</span>
-              <span><strong>Toll/exit time:</strong> {formatEasternDateTime(transaction.occurred_at) || 'Not supplied'}</span>
-              <span><strong>Entry time:</strong> {formatEasternDateTime(transaction.entry_at) || 'Not supplied'}</span>
-              <span><strong>Provider posted:</strong> {formatEasternDateTime(transaction.posted_at) || 'Not supplied'}</span>
-              <span><strong>Route:</strong> {[transaction.entry_location, transaction.exit_location].filter(Boolean).join(' → ') || 'Not supplied'}</span>
-              {transaction.review_reason && <span className="tollspot-review-reason">{transaction.review_reason}</span>}
-            </div>
-            {missingVehicle && transaction.transponder_number && <div className="tollspot-transponder-assignment">
-              <label><span>Identify full transponder {transaction.transponder_number}</span><select value={transponderSelections[transaction.id] || ''} onChange={(event) => setTransponderSelections((current) => ({ ...current, [transaction.id]: event.target.value }))}><option value="">Choose the physical fleet car…</option>{fleet.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.name} • {vehicle.plate_number || 'no plate'}</option>)}</select></label>
-              <button type="button" className="approve" disabled={Boolean(busy) || !transponderSelections[transaction.id]} onClick={() => invokeTollspot('assign_transponder', { transponderNumber: transaction.transponder_number, vehicleId: transponderSelections[transaction.id] })}>{busy === 'assign_transponder' ? 'Verifying…' : 'Verify car & reprocess'}</button>
-            </div>}
-            {canAssign && <div className="tollspot-rental-review-actions">
-              <button type="button" className="secondary-btn" disabled={Boolean(busy)} onClick={() => setRentalReviewId((current) => current === transaction.id ? '' : transaction.id)}>{reviewOpen ? 'Close rental review' : 'Assign to rental'}</button>
-              <small>Use this when automatic matching cannot determine the customer. Assignment creates the pending toll charge and records who made the decision.</small>
-            </div>}
-            {reviewOpen && <div className="tollspot-rental-review">
-              <div className="tollspot-review-evidence">
-                <strong>Match this exact toll</strong>
-                <span>{money(transaction.total_amount)} • {transaction.agency || 'Unknown agency'} • {formatEasternDateTime(transaction.occurred_at)}</span>
-                <span>Transponder: <code>{transaction.transponder_number || 'not supplied'}</code> • Plate: {transaction.license_plate || transaction.vehicle_plate_number || 'not supplied'}</span>
-                <span>Car: {transaction.vehicle_name || localVehicle?.name || 'provider did not identify it'} • Route: {[transaction.entry_location, transaction.exit_location].filter(Boolean).join(' → ') || 'not supplied'}</span>
-              </div>
-              <label className="tollspot-rental-search"><span>Search every rental</span><input type="search" placeholder="Customer, email, phone, rental ID, vehicle, or plate" value={candidateSearch} onChange={(event) => setRentalSearches((current) => ({ ...current, [transaction.id]: event.target.value }))}/></label>
-              <p>Ranked by recorded possession, vehicle and rental dates. Search all eligible rentals.</p>
-              {candidateState.error && <p role="alert">{candidateState.error}</p>}
-              <div className="row-actions"><button disabled={candidateState.loading || candidateOffset===0} onClick={()=>setCandidateOffset(value=>Math.max(0,value-50))}>Previous candidates</button><span>{candidateState.loading?'Loading candidates…':`${candidateOffset+1}–${candidateOffset+rentals.length}`}</span><button disabled={candidateState.loading || !candidateState.has_more} onClick={()=>setCandidateOffset(value=>value+50)}>More candidates</button></div>
-              <div className="tollspot-rental-candidates">
-                {!displayedCandidates.length && <p className="muted">No eligible rentals match this search.</p>}
-                {displayedCandidates.map((candidate) => {
-                  const rental = candidate.rental;
-                  const selected = rentalSelections[transaction.id] === rental.id;
-                  const incompatibleVehicle = Boolean(transaction.vehicle_id) && !candidate.sameVehicle;
-                  return <button type="button" key={rental.id} className={selected ? 'selected' : ''} disabled={incompatibleVehicle} title={incompatibleVehicle ? 'The provider identified a different car. Verify or correct the car before assigning this rental.' : ''} onClick={() => setRentalSelections((current) => ({ ...current, [transaction.id]: rental.id }))}>
-                    <span className="tollspot-candidate-heading"><strong>{rental.profiles?.full_name || 'Customer name unavailable'}</strong><em>{prettyStatus(rental.status)}</em></span>
-                    <span>{rental.profiles?.email || 'No email'} • {rental.profiles?.phone || 'No phone'}</span>
-                    <span><strong>{rental.vehicles?.name || 'Vehicle unavailable'}</strong> • plate {rental.vehicles?.plate_number || 'not saved'}</span>
-                    <span>{formatRentalDate(rental.pickup_date, rental.pickup_time)} → {formatRentalDate(rental.return_date, rental.return_time)}</span>
-                    <span className={candidate.sameVehicle && (candidate.insideBookedDates || candidate.exactPossession) ? 'strong-match' : ''}>{candidate.relationship}</span>
-                    {candidate.matchingAssignments.map((assignment) => <small key={`${assignment.vehicle_id}:${assignment.assigned_from}`}>Recorded possession of identified car: {formatEasternDateTime(assignment.assigned_from)} → {assignment.assigned_until ? formatEasternDateTime(assignment.assigned_until) : 'open-ended'} ({prettyStatus(assignment.source)})</small>)}
-                    <small>Rental ID: {rental.id}</small>
-                  </button>;
-                })}
-              </div>
-              {selectedCandidate && <div className="tollspot-selected-rental">
-                <strong>Selected: {selectedCandidate.rental.profiles?.full_name || selectedCandidate.rental.profiles?.email}</strong>
-                <span>{selectedCandidate.rental.vehicles?.name} • {formatRentalDate(selectedCandidate.rental.pickup_date, selectedCandidate.rental.pickup_time)} to {formatRentalDate(selectedCandidate.rental.return_date, selectedCandidate.rental.return_time)}</span>
-              </div>}
-              <label className="tollspot-verification-note"><span>How did you verify this customer and rental?</span><textarea rows="3" maxLength="500" placeholder="Example: Transponder 00811688812 is physically installed in Audi Q5 #225; customer had the vehicle when the toll occurred." value={rentalVerificationNotes[transaction.id] || ''} onChange={(event) => setRentalVerificationNotes((current) => ({ ...current, [transaction.id]: event.target.value.slice(0, 500) }))}/></label>
-              <button type="button" className="approve tollspot-assign-rental" disabled={Boolean(busy) || !rentalSelections[transaction.id] || String(rentalVerificationNotes[transaction.id] || '').trim().length < 1} onClick={() => assignTollToRental(transaction)}>{busy === `assign_rental:${transaction.id}` ? 'Assigning and creating charge…' : 'Confirm rental & create toll charge'}</button>
-            </div>}
-          </article>;
-        })}
-      </div>
-    </Panel>
+    </details>
   </section>;
 }
 
