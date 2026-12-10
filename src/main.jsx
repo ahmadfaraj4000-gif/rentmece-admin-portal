@@ -5162,6 +5162,65 @@ function TollsTab({ notify, canCharge, onOpenRental }) {
   return <section className="tollspot-command-center">
     {loadError && <div className="data-health-banner error"><AlertTriangle size={18}/><div><strong>TollSpot data could not load</strong><span>{loadError}</span></div></div>}
 
+    <details className="toll-settings">
+      <summary><span><strong>TollSpot connection &amp; sync</strong><small>Test connection · Sync tolls · Fleet enrollment</small></span><ChevronDown size={20} aria-hidden="true"/></summary>
+      <div className="tollspot-summary-grid">
+      <Panel title="API Connection" eyebrow="TollSpot Customer API">
+        <div className="tollspot-connection-state">
+          <span className={`fleet-status-badge ${connection?.connected ? 'available' : connection?.error ? 'unavailable' : 'reserved'}`}>
+            {connection?.connected ? 'Connected' : connection?.error ? 'Needs configuration' : 'Not tested'}
+          </span>
+          <p>{connection?.connected
+            ? `${connection.visibleVehicles} provider vehicles visible • API ${connection.apiVersion}`
+            : connection?.error || 'Test the server-only connection. The API key is never sent to this browser.'}</p>
+          <button className="primary-btn" disabled={Boolean(busy)} onClick={() => invokeTollspot('health')}>
+            {busy === 'health' ? 'Testing…' : 'Test Connection'}
+          </button>
+        </div>
+      </Panel>
+      <Panel title="Synchronization" eyebrow="Automatic With Manual Retry">
+        <div className="tollspot-sync-controls">
+          <div className="tollspot-date-window">
+            <label>From<input type="date" value={dateWindow.fromDate} onChange={(event) => setDateWindow({ ...dateWindow, fromDate: event.target.value })}/></label>
+            <label>To<input type="date" value={dateWindow.toDate} onChange={(event) => setDateWindow({ ...dateWindow, toDate: event.target.value })}/></label>
+          </div>
+          <div className="row-actions">
+            <button className="secondary-btn" disabled={Boolean(busy)} onClick={() => invokeTollspot('sync_fleet')}>{busy === 'sync_fleet' ? 'Syncing…' : 'Retry Fleet Sync'}</button>
+            <button className="primary-btn" disabled={Boolean(busy)} onClick={() => invokeTollspot('sync_tolls', dateWindow)}>{busy === 'sync_tolls' ? 'Fetching…' : 'Fetch Now'}</button>
+          </div>
+          <small>{latestRun ? `Last run: ${prettyStatus(latestRun.status)} • ${new Date(latestRun.started_at).toLocaleString()}` : 'No TollSpot sync has run yet.'}</small>
+        </div>
+      </Panel>
+    </div>
+
+    <Panel title="Fleet Enrollment" eyebrow="Vehicles & Plate Assignments">
+      <div className="tollspot-fleet-layout">
+        <div className="tollspot-fleet-list">
+          {fleet.map((vehicle) => {
+            const mapping = mappingByVehicle.get(vehicle.id);
+            return <button type="button" key={vehicle.id} className={selectedVehicleId === vehicle.id ? 'selected' : ''} onClick={() => { if (vehicle.id !== selectedVehicleId) { vehicleConfigDirtyRef.current = false; setSelectedVehicleId(vehicle.id); } }}>
+              <span><strong>{vehicle.name}</strong><small>{vehicle.plate_number || 'No plate'} • {vehicle.vin ? `VIN …${vehicle.vin.slice(-5)}` : 'No VIN'}</small></span>
+              <em>{mapping?.sync_status ? prettyStatus(mapping.sync_status) : vehicle.tollspot_enabled ? 'Pending' : 'Disabled'}</em>
+            </button>;
+          })}
+        </div>
+        {selectedVehicle && <form className="portal-form tollspot-vehicle-config" onSubmit={saveVehicleConfig} onChange={() => { vehicleConfigDirtyRef.current = true; }}>
+          <div className="vehicle-form-card-heading"><strong>{selectedVehicle.name}</strong><span>Vehicle enrollment and verified transponder</span></div>
+          <div className="automation-lock-note"><ShieldCheck size={17}/><span><strong>{transponderByVehicle.has(selectedVehicle.id) ? `Verified transponder: ${transponderByVehicle.get(selectedVehicle.id).transponder_number}` : 'Transponder needs verification'}</strong><small>{transponderByVehicle.has(selectedVehicle.id) ? 'This saved mapping identifies the car for automatic rental matching.' : 'Enter the full physical transponder number in Vehicles → Toll transponder. Fleet enrollment alone does not verify a transponder.'}</small></span></div>
+          <label>Provider vehicle type<select value={vehicleConfig.tollspot_vehicle_type} onChange={(event) => setVehicleConfig({ ...vehicleConfig, tollspot_vehicle_type: event.target.value })}><option value="">Choose type</option>{['SEDAN','SUV','TRUCK','MOTORCYCLE','RV','TRAILER'].map((value) => <option key={value} value={value}>{prettyStatus(value)}</option>)}</select></label>
+          <label>Model year<input type="number" min="1900" max="2200" value={vehicleConfig.model_year} onChange={(event) => setVehicleConfig({ ...vehicleConfig, model_year: event.target.value })}/></label>
+          <div className="tollspot-code-fields">
+            <label>Plate state<input maxLength="3" value={vehicleConfig.plate_state} onChange={(event) => setVehicleConfig({ ...vehicleConfig, plate_state: event.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3) })}/></label>
+            <label>Plate country<input maxLength="3" value={vehicleConfig.plate_country} onChange={(event) => setVehicleConfig({ ...vehicleConfig, plate_country: event.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3) })}/></label>
+          </div>
+          <label>Plate active since<input type="datetime-local" value={vehicleConfig.plate_assigned_at} onChange={(event) => setVehicleConfig({ ...vehicleConfig, plate_assigned_at: event.target.value })}/></label>
+          <button className="primary-btn" disabled={busy === 'save_vehicle'}>{busy === 'save_vehicle' ? 'Saving…' : 'Save Enrollment'}</button>
+        </form>}
+      </div>
+    </Panel>
+
+    </details>
+
     <Panel title="Toll Attribution Queue" eyebrow="Vehicle + Customer Verification">
       <EzpassImport onImported={async()=>{setStatusFilter('all');setTransactionOffset(0);await loadTollspotData({silent:true});}}/>
       <div className="filter-row tollspot-filter-row">
@@ -5264,62 +5323,6 @@ function TollsTab({ notify, canCharge, onOpenRental }) {
         })}
       </div>
     </Panel>
-    <details className="toll-settings"><summary>Fleet enrollment and TollSpot settings</summary>    <div className="tollspot-summary-grid">
-      <Panel title="API Connection" eyebrow="TollSpot Customer API">
-        <div className="tollspot-connection-state">
-          <span className={`fleet-status-badge ${connection?.connected ? 'available' : connection?.error ? 'unavailable' : 'reserved'}`}>
-            {connection?.connected ? 'Connected' : connection?.error ? 'Needs configuration' : 'Not tested'}
-          </span>
-          <p>{connection?.connected
-            ? `${connection.visibleVehicles} provider vehicles visible • API ${connection.apiVersion}`
-            : connection?.error || 'Test the server-only connection. The API key is never sent to this browser.'}</p>
-          <button className="primary-btn" disabled={Boolean(busy)} onClick={() => invokeTollspot('health')}>
-            {busy === 'health' ? 'Testing…' : 'Test Connection'}
-          </button>
-        </div>
-      </Panel>
-      <Panel title="Synchronization" eyebrow="Automatic With Manual Retry">
-        <div className="tollspot-sync-controls">
-          <div className="tollspot-date-window">
-            <label>From<input type="date" value={dateWindow.fromDate} onChange={(event) => setDateWindow({ ...dateWindow, fromDate: event.target.value })}/></label>
-            <label>To<input type="date" value={dateWindow.toDate} onChange={(event) => setDateWindow({ ...dateWindow, toDate: event.target.value })}/></label>
-          </div>
-          <div className="row-actions">
-            <button className="secondary-btn" disabled={Boolean(busy)} onClick={() => invokeTollspot('sync_fleet')}>{busy === 'sync_fleet' ? 'Syncing…' : 'Retry Fleet Sync'}</button>
-            <button className="primary-btn" disabled={Boolean(busy)} onClick={() => invokeTollspot('sync_tolls', dateWindow)}>{busy === 'sync_tolls' ? 'Fetching…' : 'Fetch Now'}</button>
-          </div>
-          <small>{latestRun ? `Last run: ${prettyStatus(latestRun.status)} • ${new Date(latestRun.started_at).toLocaleString()}` : 'No TollSpot sync has run yet.'}</small>
-        </div>
-      </Panel>
-    </div>
-
-    <Panel title="Fleet Enrollment" eyebrow="Vehicles & Plate Assignments">
-      <div className="tollspot-fleet-layout">
-        <div className="tollspot-fleet-list">
-          {fleet.map((vehicle) => {
-            const mapping = mappingByVehicle.get(vehicle.id);
-            return <button type="button" key={vehicle.id} className={selectedVehicleId === vehicle.id ? 'selected' : ''} onClick={() => { if (vehicle.id !== selectedVehicleId) { vehicleConfigDirtyRef.current = false; setSelectedVehicleId(vehicle.id); } }}>
-              <span><strong>{vehicle.name}</strong><small>{vehicle.plate_number || 'No plate'} • {vehicle.vin ? `VIN …${vehicle.vin.slice(-5)}` : 'No VIN'}</small></span>
-              <em>{mapping?.sync_status ? prettyStatus(mapping.sync_status) : vehicle.tollspot_enabled ? 'Pending' : 'Disabled'}</em>
-            </button>;
-          })}
-        </div>
-        {selectedVehicle && <form className="portal-form tollspot-vehicle-config" onSubmit={saveVehicleConfig} onChange={() => { vehicleConfigDirtyRef.current = true; }}>
-          <div className="vehicle-form-card-heading"><strong>{selectedVehicle.name}</strong><span>Vehicle enrollment and verified transponder</span></div>
-          <div className="automation-lock-note"><ShieldCheck size={17}/><span><strong>{transponderByVehicle.has(selectedVehicle.id) ? `Verified transponder: ${transponderByVehicle.get(selectedVehicle.id).transponder_number}` : 'Transponder needs verification'}</strong><small>{transponderByVehicle.has(selectedVehicle.id) ? 'This saved mapping identifies the car for automatic rental matching.' : 'Enter the full physical transponder number in Vehicles → Toll transponder. Fleet enrollment alone does not verify a transponder.'}</small></span></div>
-          <label>Provider vehicle type<select value={vehicleConfig.tollspot_vehicle_type} onChange={(event) => setVehicleConfig({ ...vehicleConfig, tollspot_vehicle_type: event.target.value })}><option value="">Choose type</option>{['SEDAN','SUV','TRUCK','MOTORCYCLE','RV','TRAILER'].map((value) => <option key={value} value={value}>{prettyStatus(value)}</option>)}</select></label>
-          <label>Model year<input type="number" min="1900" max="2200" value={vehicleConfig.model_year} onChange={(event) => setVehicleConfig({ ...vehicleConfig, model_year: event.target.value })}/></label>
-          <div className="tollspot-code-fields">
-            <label>Plate state<input maxLength="3" value={vehicleConfig.plate_state} onChange={(event) => setVehicleConfig({ ...vehicleConfig, plate_state: event.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3) })}/></label>
-            <label>Plate country<input maxLength="3" value={vehicleConfig.plate_country} onChange={(event) => setVehicleConfig({ ...vehicleConfig, plate_country: event.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3) })}/></label>
-          </div>
-          <label>Plate active since<input type="datetime-local" value={vehicleConfig.plate_assigned_at} onChange={(event) => setVehicleConfig({ ...vehicleConfig, plate_assigned_at: event.target.value })}/></label>
-          <button className="primary-btn" disabled={busy === 'save_vehicle'}>{busy === 'save_vehicle' ? 'Saving…' : 'Save Enrollment'}</button>
-        </form>}
-      </div>
-    </Panel>
-
-    </details>
   </section>;
 }
 
