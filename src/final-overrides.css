@@ -10550,3 +10550,6 @@ input[type="radio"] {
 .toll-evidence > summary::-webkit-details-marker {display:none}
 .toll-evidence .toll-hide-details,.toll-evidence[open] .toll-show-details {display:none}
 .toll-evidence[open] .toll-hide-details {display:inline}
+@media(max-width:620px){
+  .toll-work-item .toll-card-actions > button {width:fit-content!important;min-width:0;max-width:100%;padding-inline:9px}
+}
