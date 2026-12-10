@@ -10540,3 +10540,16 @@ input[type="radio"] {
   .toll-settings .tollspot-date-window {grid-template-columns:minmax(0,1fr)}
   .toll-settings input,.toll-settings select {max-width:100%;box-sizing:border-box}
 }
+
+.toll-queue-toolbar {display:flex;flex-wrap:wrap;gap:10px 20px;align-items:end;justify-content:space-between;margin:12px 0}
+.toll-status-filter {display:grid;gap:4px;font-size:.8rem;font-weight:700;color:#344a3c}
+.toll-status-filter select {width:auto;min-height:38px;max-width:100%;padding:6px 30px 6px 10px;border:1px solid #b9c9bf;border-radius:7px;background-color:white;color:#172c21;font:inherit}
+.toll-card-actions {display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+.toll-work-item .toll-card-actions button {width:auto;margin:0}
+.toll-work-item .toll-evidence > summary {display:inline-flex;align-items:center;gap:6px;min-height:30px;color:#26553b;font-weight:650;list-style:none}
+.toll-evidence > summary::-webkit-details-marker {display:none}
+.toll-evidence .toll-hide-details,.toll-evidence[open] .toll-show-details {display:none}
+.toll-evidence[open] .toll-hide-details {display:inline}
+@media(max-width:620px){
+  .toll-work-item .toll-card-actions > button {width:fit-content!important;min-width:0;max-width:100%;padding-inline:9px}
+}
