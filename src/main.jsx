@@ -1,6 +1,7 @@
 import { AdditionalChargeDialog, editableCharge } from './AdditionalChargeDialog.jsx';
 import { ContactTutorial, TutorialLink } from './ContactTutorial.jsx';
 import { canViewRevenue as canViewFinancialSummaryForEmail } from './lib/paymentRevenue.js';
+import { EzpassImport } from './EzpassImport.jsx';
 import { AccountantExport } from './AccountantExport.jsx';
 import { agreementCopy, agreementMarkup, taxRateSuffix } from './lib/agreementCopy.js';
 import { DamageCases } from './DamageCases.jsx';
@@ -5145,6 +5146,7 @@ function TollsTab({ notify }) {
   return <section className="tollspot-command-center">
     {loadError && <div className="data-health-banner error"><AlertTriangle size={18}/><div><strong>TollSpot data could not load</strong><span>{loadError}</span></div></div>}
 
+    <EzpassImport/>
     <div className="tollspot-summary-grid">
       <Panel title="API Connection" eyebrow="TollSpot Customer API">
         <div className="tollspot-connection-state">
