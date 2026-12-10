@@ -5263,6 +5263,7 @@ function TollsTab({ notify, canCharge, onOpenRental }) {
             </div>
             <div className="toll-work-summary"><strong>{transaction.vehicle_name || localVehicle?.name || 'Vehicle unidentified'}</strong>
               <span>{transaction.rental_id ? (transaction.customer_name || transaction.customer_email || 'Matched rental') : 'Rental unassigned'}</span>
+              <span>Transponder {transaction.transponder_number ? <code>{transaction.transponder_number}</code> : 'not supplied'}</span>
               <small>{imported?'E-ZPass NY · lane '+transaction.tollspot_transaction_id.slice('ezpass-ny-'.length):'TollSpot · '+transaction.tollspot_transaction_id}</small></div>
 
             {transaction.review_reason && <p className="toll-work-reason">{transaction.review_reason}</p>}
