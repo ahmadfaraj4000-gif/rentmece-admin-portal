@@ -5223,12 +5223,26 @@ function TollsTab({ notify, canCharge, onOpenRental }) {
 
     <Panel title="Toll Attribution Queue" eyebrow="Vehicle + Customer Verification">
       <EzpassImport onImported={async()=>{setStatusFilter('all');setTransactionOffset(0);await loadTollspotData({silent:true});}}/>
-      <div className="filter-row tollspot-filter-row">
-        {Object.entries({all:'All tolls',needs_review:'Needs review',matched:'Ready to charge',charge_created:'Charge created',paid:'Paid',duplicates:'Duplicate review',ignored:'Ignored'}).map(([status,label]) =>
-          <button type="button" key={status} className={statusFilter===status?'active':''} aria-pressed={statusFilter===status} onClick={()=>{setStatusFilter(status);setTransactionOffset(0);setRentalReviewId('');setChargeReviewId('');}}>{label}</button>)}
+      <div className="toll-queue-toolbar">
+        <label className="toll-status-filter">Filter by toll status
+          <select value={statusFilter} onChange={event=>{
+            setStatusFilter(event.target.value);
+            setTransactionOffset(0);
+            setRentalReviewId('');
+            setChargeReviewId('');
+          }}>
+            <option value="all">All statuses</option>
+            <option value="needs_review">Needs rental assignment</option>
+            <option value="matched">Matched · Ready to charge</option>
+            <option value="charge_created">Charge created</option>
+            <option value="paid">Paid</option>
+            <option value="duplicates">Possible duplicate</option>
+            <option value="ignored">Ignored</option>
+          </select>
+        </label>
+        <div className="row-actions"><button disabled={loading || transactionOffset===0} onClick={()=>{setTransactionOffset(value=>Math.max(0,value-50));setRentalReviewId('');}}>Previous</button><span>{transactions.length ? transactionOffset+1 : 0}–{transactionOffset+transactions.length}</span><button disabled={loading || !transactionHasMore} onClick={()=>{setTransactionOffset(value=>value+50);setRentalReviewId('');}}>Next</button></div>
       </div>
       {!visibleTransactions.length && <p className="muted">No crossings in this view.</p>}
-      <div className="row-actions"><button disabled={loading || transactionOffset===0} onClick={()=>{setTransactionOffset(value=>Math.max(0,value-50));setRentalReviewId('');}}>Previous</button><span>{transactions.length ? transactionOffset+1 : 0}–{transactionOffset+transactions.length}</span><button disabled={loading || !transactionHasMore} onClick={()=>{setTransactionOffset(value=>value+50);setRentalReviewId('');}}>Next</button></div>
       <div className="tollspot-transaction-list">
         {visibleTransactions.map((transaction) => {
           const localVehicle = fleetById.get(transaction.vehicle_id);
@@ -5250,10 +5264,22 @@ function TollsTab({ notify, canCharge, onOpenRental }) {
             <div className="toll-work-summary"><strong>{transaction.vehicle_name || localVehicle?.name || 'Vehicle unidentified'}</strong>
               <span>{transaction.rental_id ? (transaction.customer_name || transaction.customer_email || 'Matched rental') : 'Rental unassigned'}</span>
               <small>{imported?'E-ZPass NY · lane '+transaction.tollspot_transaction_id.slice('ezpass-ny-'.length):'TollSpot · '+transaction.tollspot_transaction_id}</small></div>
-            {transaction.rental_id && onOpenRental && <button type="button" className="secondary-btn toll-open-rental" onClick={()=>onOpenRental(transaction.rental_id)}>Open rental</button>}
+
             {transaction.review_reason && <p className="toll-work-reason">{transaction.review_reason}</p>}
             {transaction.ignored_reason && <p className="toll-work-reason">{transaction.ignored_reason}</p>}
-            <details className="toll-evidence"><summary>Crossing details</summary>
+            {(canAssign || (transaction.rental_id && onOpenRental)) && <div className="toll-card-actions">
+            {ready && canCharge && <>{chargeReviewId===transaction.id ? <>
+              <strong>Add {money(transaction.total_amount)} to {transaction.customer_name || 'this customer'}’s rental as a pending charge?</strong>
+              <button className="primary-btn" disabled={Boolean(busy)} onClick={()=>runQueueAction('admin_charge_matched_toll',{p_id:transaction.id,p_expected_rental:transaction.rental_id,p_expected_amount:transaction.total_amount},'Pending toll charge created.')}>Confirm charge</button>
+              <button className="secondary-btn" onClick={()=>setChargeReviewId('')}>Cancel</button></> :
+              <button className="primary-btn" onClick={()=>setChargeReviewId(transaction.id)}>Create {money(transaction.total_amount)} charge</button>}</>}
+            {canAssign && <>
+              <button type="button" className="secondary-btn" disabled={Boolean(busy)} onClick={() => setRentalReviewId((current) => current === transaction.id ? '' : transaction.id)}>{reviewOpen ? 'Close rental review' : ready ? 'Review rental match' : 'Assign to rental'}</button>
+
+            </>}
+            {transaction.rental_id && onOpenRental && <button type="button" className="secondary-btn toll-open-rental" onClick={()=>onOpenRental(transaction.rental_id)}>Open rental</button>}
+            </div>}
+            <details className="toll-evidence"><summary><ReceiptText size={16} aria-hidden="true"/><span className="toll-show-details">Show crossing details</span><span className="toll-hide-details">Hide crossing details</span></summary>
             <div className="tollspot-transaction-details">
               <span><strong>Fleet car:</strong> {transaction.vehicle_name || localVehicle?.name || 'Unidentified — do not charge'}</span>
               <span><strong>Plate:</strong> {transaction.license_plate || transaction.vehicle_plate_number || localVehicle?.plate_number || 'Not supplied'}</span>
@@ -5270,19 +5296,11 @@ function TollsTab({ notify, canCharge, onOpenRental }) {
               <input value={overlapNotes[transaction.id] || ''} onChange={e=>setOverlapNotes({...overlapNotes,[transaction.id]:e.target.value})}/></label>
               <div className="row-actions">{[false,true].map(distinct=><button key={String(distinct)} className="secondary-btn" disabled={Boolean(busy) || (overlapNotes[transaction.id]||'').trim().length<10}
                 onClick={()=>runQueueAction('admin_resolve_toll_overlap',{p_id:transaction.id,p_distinct:distinct,p_note:overlapNotes[transaction.id]},distinct?'Released for rental review.':'Duplicate confirmed.')}>{distinct?'Release for rental review':'Confirm duplicate'}</button>)}</div></div>}
-            {ready && canCharge && <div className="toll-charge-action">{chargeReviewId===transaction.id ? <>
-              <strong>Add {money(transaction.total_amount)} to {transaction.customer_name || 'this customer'}’s rental as a pending charge?</strong>
-              <button className="primary-btn" disabled={Boolean(busy)} onClick={()=>runQueueAction('admin_charge_matched_toll',{p_id:transaction.id,p_expected_rental:transaction.rental_id,p_expected_amount:transaction.total_amount},'Pending toll charge created.')}>Confirm charge</button>
-              <button className="secondary-btn" onClick={()=>setChargeReviewId('')}>Cancel</button></> :
-              <button className="primary-btn" onClick={()=>setChargeReviewId(transaction.id)}>Create {money(transaction.total_amount)} charge</button>}</div>}
+
 
             {canAssign && missingVehicle && transaction.transponder_number && <div className="tollspot-transponder-assignment">
               <label><span>Identify full transponder {transaction.transponder_number}</span><select value={transponderSelections[transaction.id] || ''} onChange={(event) => setTransponderSelections((current) => ({ ...current, [transaction.id]: event.target.value }))}><option value="">Choose the physical fleet car…</option>{fleet.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.name} • {vehicle.plate_number || 'no plate'}</option>)}</select></label>
               <button type="button" className="approve" disabled={Boolean(busy) || !transponderSelections[transaction.id]} onClick={() => invokeTollspot('assign_transponder', { transponderNumber: transaction.transponder_number, vehicleId: transponderSelections[transaction.id] })}>{busy === 'assign_transponder' ? 'Verifying…' : 'Verify car & reprocess'}</button>
-            </div>}
-            {canAssign && <div className="tollspot-rental-review-actions">
-              <button type="button" className="secondary-btn" disabled={Boolean(busy)} onClick={() => setRentalReviewId((current) => current === transaction.id ? '' : transaction.id)}>{reviewOpen ? 'Close rental review' : ready ? 'Review rental match' : 'Assign to rental'}</button>
-
             </div>}
             {reviewOpen && <div className="tollspot-rental-review">
               <div className="tollspot-review-evidence">
