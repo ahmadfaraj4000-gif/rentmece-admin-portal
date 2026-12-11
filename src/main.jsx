@@ -10121,15 +10121,52 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) throw new Error('Please sign in again.');
-      const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/send-emails/agreement`, {
+      const signed = rental.agreement_signed;
+      const payload = { rentalId: rental.id };
+      if (!signed) {
+        const { data, error } = await supabase.from('email_templates').select('id')
+          .eq('template_key', 'manual_agreement_signature_required').eq('enabled', true).single();
+        if (error || !data) throw new Error('The agreement signing email template is unavailable.');
+        Object.assign(payload, { customerId: rental.user_id, emailTemplateId: data.id });
+      }
+      const action = signed ? 'agreement' : 'customer';
+      const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/send-emails/${action}`, {
         method: 'POST', headers: { Authorization: `Bearer ${session.access_token}`, apikey: import.meta.env.VITE_SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rentalId: rental.id }),
+        body: JSON.stringify(payload),
       });
       const result = await response.json();
       if (!response.ok || !result.sent) throw new Error(result.error || 'Could not email the agreement.');
-      setEmailStatus(`Agreement emailed to ${result.recipient}.`);
+      setEmailStatus(signed ? `Agreement emailed to ${result.recipient}.` : 'Agreement signing link emailed to the customer.');
     } catch (e) { setError(e.message || 'Could not email the agreement.'); }
     finally { emailSending.current = false; setBusy(false); }
+  }
+  async function printAgreement() {
+    const preview = window.open('', '_blank');
+    if (!preview) { setError('Allow pop-ups to print the agreement.'); return; }
+    preview.opener = null;
+    try {
+      if (paperSigned) {
+        const { data: doc, error } = await supabase.from('rental_documents').select('file_path')
+          .eq('id', rental.agreement_version.slice(6)).eq('rental_id', rental.id).eq('document_type', 'agreement').single();
+        if (error) throw error;
+        const result = await supabase.storage.from('rental-documents').download(doc.file_path);
+        if (result.error) throw result.error;
+        const url = URL.createObjectURL(result.data);
+        const frame = preview.document.createElement('iframe');
+        frame.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0';
+        frame.onload = () => frame.contentWindow.print();
+        frame.src = url;
+        preview.addEventListener('pagehide', () => URL.revokeObjectURL(url), { once: true });
+        preview.document.body.append(frame);
+      } else {
+        const { html } = agreementCopy({ ...rental, agreement_snapshot: displayedAgreement });
+        preview.document.open();
+        preview.document.write(html);
+        preview.document.close();
+        preview.focus();
+        preview.print();
+      }
+    } catch (e) { preview.close(); setError(e.message || 'Could not print the agreement.'); }
   }
   const stripeAmount = stepDraft.stripeAmount;
   const setStripeAmount = value => setStepDraft(current => ({ ...current, stripeAmount: typeof value === 'function' ? value(current.stripeAmount) : value }));
@@ -10342,7 +10379,10 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
         <button type="button" className="emergency-exception-action" disabled={busy} onClick={onBypass}><AlertTriangle size={15}/> Bypass only {label}</button>
       </div>}
       {emailStatus && <p role="status">{emailStatus}</p>}
-      <div className="modal-actions"><button type="button" onClick={onCancel} disabled={busy}>{alreadySigned ? 'Close' : 'Cancel'}</button>{!paperMode && <>{alreadySigned && <button type="button" className="secondary-btn" disabled={busy} onClick={emailAgreement}><Mail size={15}/>{busy ? 'Sending…' : 'Email Agreement'}</button>}{alreadySigned && <button type="button" className="secondary-btn" disabled={busy} onClick={() => downloadAgreement(rental)}><FileSignature size={15}/> Download Agreement</button>}</>}{!paperMode && !alreadySigned && <button type="submit" className="approve" disabled={busy || (scope === 'agreement' && (!agreementReviewed || !agreementChecked || signatureName.trim().length < 2 || !signatureImage))}>{busy ? 'Saving…' : scope === 'agreement' ? 'Save Signed Agreement' : `Mark ${label} Complete`}</button>}</div></StepContent>}
+      <div className="modal-actions"><button type="button" onClick={onCancel} disabled={busy}>{alreadySigned ? 'Close' : 'Cancel'}</button>{scope === 'agreement' && <>
+        <button type="button" className="secondary-btn" disabled={busy} onClick={printAgreement}>Print Agreement</button>
+        <button type="button" className="secondary-btn" disabled={busy} onClick={emailAgreement} title={rental.agreement_signed ? 'Email the signed agreement' : 'Email the customer a link to review and sign'}><Mail size={15}/>{busy ? 'Sending…' : 'Email Agreement'}</button>
+        {alreadySigned && <button type="button" className="secondary-btn" disabled={busy} onClick={() => downloadAgreement(rental)}><FileSignature size={15}/> Download Agreement</button>}</>}{!paperMode && !alreadySigned && <button type="submit" className="approve" disabled={busy || (scope === 'agreement' && (!agreementReviewed || !agreementChecked || signatureName.trim().length < 2 || !signatureImage))}>{busy ? 'Saving…' : scope === 'agreement' ? 'Save Signed Agreement' : `Mark ${label} Complete`}</button>}</div></StepContent>}
     </form>
   </div>, globalThis.document.body);
 }
