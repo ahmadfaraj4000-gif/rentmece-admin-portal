@@ -4521,7 +4521,7 @@ function App() {
         {activeTab === 'queue' && <OperationsQueue queue={operationsQueue} updateRentalStatus={canUsePermission('rental.edit') ? updateRentalStatus : null} recordTestPayment={canUsePermission('payment.collect') && canUsePermission('reports.financial') ? recordTestPayment : null} openDocument={openDocument} markDocument={canUsePermission('rental.edit') ? markDocument : null} decideExtension={canUsePermission('rental.edit') ? decideExtension : null} recordExtensionPayment={canUsePermission('payment.collect') && canUsePermission('reports.financial') ? recordExtensionPayment : null} depositTasks={canUsePermission('reports.financial') ? depositActionTasks : []} rentals={rentals} depositAllocations={canUsePermission('reports.financial') ? depositAllocations : []} onStripeRefund={canUsePermission('deposit.resolve') && canUsePermission('reports.financial') ? releaseSecurityDeposit : null} onExternalRefund={canUsePermission('deposit.resolve') && canUsePermission('reports.financial') ? recordExternalDepositRelease : null} onEscalate={canUsePermission('deposit.resolve') && canUsePermission('reports.financial') ? escalateDepositTask : null} onOpenRental={openRentalCard} />}
         {activeTab === 'payments' && <PaymentActivity client={supabase} revision={historyRevision} filter={paymentFilter} type={paymentTypeFilter}
           render={activity => <PaymentsTab canViewFinancialSummary={canViewFinancialSummaryForEmail(session.user.email)} {...activity} revenueRefreshKey={historyRevision} accountEmail={session.user.email} paymentFilter={paymentFilter} setPaymentFilter={setPaymentFilter} paymentTypeFilter={paymentTypeFilter} setPaymentTypeFilter={setPaymentTypeFilter} rentals={[]} onOpenRental={openRentalCard}/>}/>}
-        {activeTab === 'tolls' && <TollsTab notify={notify} canCharge={canUsePermission('charge.manage')} onOpenRental={canAccessAdminTab('rentals') ? openRentalCard : null} />}
+        {activeTab === 'tolls' && <TollsTab onChargeCreated={rentalWorkspace.invalidate} notify={notify} canCharge={canUsePermission('charge.manage')} onOpenRental={canAccessAdminTab('rentals') ? openRentalCard : null} />}
         {activeTab === 'tickets' && <TicketResolution focusId={ticketFocusId} canFlagCustomer={canUsePermission('ticket.manage') && canUsePermission('customer.manage')} canManage={canUsePermission('ticket.manage')} canOpenRental={canAccessAdminTab('rentals')} refreshKey={ticketRefreshKey} onOpenRental={openRentalCard} />}
         {activeTab === 'calendar' && <FleetCalendar vehicles={vehicles} rentals={rentals} availabilityBlocks={availabilityBlocks} availabilityBlockForm={availabilityBlockForm} setAvailabilityBlockForm={setAvailabilityBlockForm} editingAvailabilityBlockId={editingAvailabilityBlockId} availabilitySaving={availabilitySaving} availabilityTypes={availabilityTypes} createAvailabilityBlock={createAvailabilityBlock} createAvailabilityPaintBlock={createAvailabilityPaintBlock} updateAvailabilityBlock={updateAvailabilityBlock} editAvailabilityBlock={editAvailabilityBlock} deleteAvailabilityBlock={deleteAvailabilityBlock} />}
         {activeTab === 'available-cars' && canAccessAdminTab('available-cars') && (
@@ -4895,7 +4895,7 @@ function tollRentalCandidates(transaction, rentals = [], assignments = [], searc
     });
 }
 
-function TollsTab({ notify, canCharge, onOpenRental }) {
+function TollsTab({ notify, canCharge, onOpenRental, onChargeCreated }) {
   const [rentals,setCandidateRentals]=useState([]);
   const [candidateState,setCandidateState]=useState({loading:false,error:'',has_more:false});
   const [candidateOffset,setCandidateOffset]=useState(0);
@@ -5124,6 +5124,7 @@ function TollsTab({ notify, canCharge, onOpenRental }) {
     }
 
     const selected = rentals.find((rental) => rental.id === rentalId);
+    onChargeCreated();
     notify(`${money(transaction.total_amount)} toll assigned to ${selected?.profiles?.full_name || selected?.profiles?.email || 'the selected customer'} and added as a pending rental charge.`, 'success');
     setRentalReviewId('');
     setRentalSelections((current) => ({ ...current, [transaction.id]: '' }));
@@ -5137,6 +5138,7 @@ function TollsTab({ notify, canCharge, onOpenRental }) {
     try {
       const {error}=await supabase.rpc(rpc,args);
       if(error) throw error;
+      if (rpc === 'admin_charge_matched_toll') onChargeCreated();
       notify(message,'success');
       setChargeReviewId('');
     } catch(error) { notify(error.message || 'Toll action failed.'); }
@@ -10700,8 +10702,10 @@ function RentalChargeManager({ depositAllocations = [], rental, charges = [], se
   }
 
   function renderChargeRow(charge) {
+    const providerToll = charge.charge_type === 'toll' && charge.source_type === 'tollspot';
+    const importedLane = providerToll && charge.source_reference?.startsWith('ezpass-ny-');
     return <div className="extension-action-row manual-charge-row" key={charge.id}>
-      <div><span>{charge.name} • {charge.payment_provider === 'deposit' ? 'Paid from deposit' : prettyStatus(charge.status)}</span><small>{prettyStatus(charge.charge_type)} • {money(charge.amount)}{Number(charge.tax_amount) > 0 ? ` + ${money(charge.tax_amount)} tax` : ''} • {money(charge.total_amount)} total · {money(chargeRemaining(charge))} remaining</small>{charge.last_admin_charge_error && <small className="form-error">Last card attempt: {charge.last_admin_charge_error}</small>}</div>
+      <div><span>{providerToll ? `Toll · ${charge.name}` : charge.name} • {charge.payment_provider === 'deposit' ? 'Paid from deposit' : prettyStatus(charge.status)}</span><small>{prettyStatus(charge.charge_type)} • {money(charge.amount)}{Number(charge.tax_amount) > 0 ? ` + ${money(charge.tax_amount)} tax` : ''} • {money(charge.total_amount)} total · {money(chargeRemaining(charge))} remaining</small>{providerToll && <small>{importedLane ? `E-ZPass NY · Lane ${charge.source_reference.slice('ezpass-ny-'.length)}` : `TollSpot${charge.source_reference ? ' · ' + charge.source_reference : ''}`}{charge.created_at && ` · Added ${formatEasternDateTime(charge.created_at)}`}</small>}{charge.last_admin_charge_error && <small className="form-error">Last card attempt: {charge.last_admin_charge_error}</small>}</div>
       {renderChargeActions(charge)}
     </div>;
   }
@@ -10726,7 +10730,7 @@ function RentalChargeManager({ depositAllocations = [], rental, charges = [], se
     </div>
     {!ledger && recordExternalTollPayment && charges.some(charge => charge.charge_type === 'toll') && <div className="row-actions"><button type="button" className="approve" disabled={Boolean(collectionCharges || waivingId || externalCharge)} onClick={() => onReceivePayment ? onReceivePayment(collectible.filter(c => c.charge_type === 'toll').map(c => c.id)) : setExternalTollsOpen(true)}><Banknote size={15}/> Record toll payment</button></div>}
     {charges.length === 0 && <small>No booking-specific charges. Add one to email the billing link automatically, send it by text, or charge the saved card.</small>}
-    {ledger && <><label className="rental-ledger-charge-filter">Show charges<select value={chargeFilter} onChange={e => setChargeFilter(e.target.value)}><option value="outstanding">Outstanding</option><option value="paid">Paid / partially paid</option><option value="waived">Waived</option><option value="all">All history</option></select></label>{charges.filter(c => chargeFilter === 'all' || (chargeFilter === 'outstanding' ? chargeRemaining(c) > 0 : chargeFilter === 'paid' ? chargePaid(c) > 0 : c.status === 'waived')).sort((a,b) => Number(chargeRemaining(b) > 0) - Number(chargeRemaining(a) > 0)).map(renderChargeRow)}</>}
+    {ledger && <><label className="rental-ledger-charge-filter">Show charges<select value={chargeFilter} onChange={e => setChargeFilter(e.target.value)}><option value="outstanding">Outstanding</option><option value="paid">Paid / partially paid</option><option value="waived">Waived</option><option value="all">All history</option></select></label>{charges.filter(c => chargeFilter === 'all' || (chargeFilter === 'outstanding' ? chargeRemaining(c) > 0 : chargeFilter === 'paid' ? chargePaid(c) > 0 : c.status === 'waived')).sort((a,b) => Number(chargeRemaining(b) > 0) - Number(chargeRemaining(a) > 0) || String(b.created_at || '').localeCompare(String(a.created_at || ''))).map(renderChargeRow)}</>}
     {(!ledger && compact && charges.length > 0) && <details className="rental-charge-history" open={outstandingTotal > 0 || undefined}>
       <summary><span>Charge history</span><em>{charges.length} charge{charges.length === 1 ? '' : 's'}</em><ChevronDown size={15}/></summary>
       <div className="rental-charge-history-body">
