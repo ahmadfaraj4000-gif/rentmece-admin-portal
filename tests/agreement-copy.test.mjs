@@ -10,7 +10,7 @@ test('agreement download uses signer and dates, escapes content and preserves si
 });
 
 import { AGREEMENT_TEXT } from '../src/rentalAgreement.js';
-import { agreementMarkup, taxRateSuffix } from '../src/lib/agreementCopy.js';
+import { agreementMarkup, taxRateSuffix, unsignedPaperAgreement } from '../src/lib/agreementCopy.js';
 
 test('saved details replace duplicate paper fields while preserving terms and signature evidence', () => {
   const snapshot = ['AUTO-FILLED RENTAL DETAILS', 'Renter Name: Taylor Example', 'Pickup Date/Time: Nov 24 at 10:30 AM',
@@ -28,4 +28,15 @@ test('saved details replace duplicate paper fields while preserving terms and si
   for (const [rate, label] of [[null,''],[0,' (0.00%)'],[0.0935,' (9.35%)'],['0.0635',' (6.35%)'],[0.0775,' (7.75%)']]) {
     assert.equal(taxRateSuffix(rate), label);
   }
+});
+
+
+test('unsigned print keeps the paper signature lines and omits electronic signing evidence', () => {
+  const html = unsignedPaperAgreement(['AUTO-FILLED RENTAL DETAILS', 'Renter Name: Taylor Example',
+    'Signed Snapshot Generated: today', 'Typed Signature: Pending', 'Signature Entry Method: pending',
+    '------------------------------------------------------------', AGREEMENT_TEXT].join('\n'));
+  assert.match(html, /Taylor Example/);
+  assert.match(html, /Printed Name: ___/);
+  assert.match(html, /Renter Signature: ___.*Date: ___/);
+  assert.doesNotMatch(html, /Signed Snapshot Generated|Signature Entry Method|Electronic renter signature/);
 });
