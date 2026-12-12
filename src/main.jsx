@@ -3,7 +3,7 @@ import { ContactTutorial, TutorialLink } from './ContactTutorial.jsx';
 import { canViewRevenue as canViewFinancialSummaryForEmail } from './lib/paymentRevenue.js';
 import { EzpassImport } from './EzpassImport.jsx';
 import { AccountantExport } from './AccountantExport.jsx';
-import { agreementCopy, agreementMarkup, taxRateSuffix } from './lib/agreementCopy.js';
+import { agreementCopy, agreementMarkup, unsignedPaperAgreement, taxRateSuffix } from './lib/agreementCopy.js';
 import { DamageCases } from './DamageCases.jsx';
 import { adminErrorMessage } from './lib/adminErrors.js';
 import { UnreadMessageBadge } from './UnreadMessageBadge.jsx';
@@ -449,13 +449,13 @@ const EMPTY_PROMOTION_FORM = {
   name: '',
   coupon_code: '',
   badge_text: 'SPECIAL OFFER',
-  offer_value: '15%',
-  offer_suffix: 'off',
+  offer_value: '',
+  offer_suffix: '',
   popup_kicker: 'Limited-Time Special',
   popup_title: '',
   popup_body: '',
   banner_title: '',
-  banner_body: 'Use code',
+  banner_body: '',
   cta_label: 'Choose Your Car',
   cta_url: 'cars-2.html',
   fine_print: '',
@@ -3260,6 +3260,7 @@ function App() {
     setPromotionForm({
       ...EMPTY_PROMOTION_FORM,
       ...promotion,
+      coupon_code: promotion.coupon_code || '',
       starts_at: formatEasternDateTimeInput(promotion.starts_at),
       ends_at: formatEasternDateTimeInput(promotion.ends_at),
       popup_pages: [...(promotion.popup_pages || [])],
@@ -3273,10 +3274,9 @@ function App() {
     if (!requireStaffPermission('settings.operational', 'change operational settings')) return false;
     const couponCode = normalizeCodeInput(promotionForm.coupon_code);
     if (!promotionForm.name.trim()) return notify('Enter an internal campaign name.');
-    if (couponCode.length < 2) return notify('Enter a coupon code.');
     const selectedDiscount = discountCodes.find((code) => code.code === couponCode);
-    if (!selectedDiscount) return notify('Choose a saved code. You can add one under Marketing → Discount Codes.');
-    if (!selectedDiscount.active) return notify('Activate this discount code before publishing the promotion.');
+    if (couponCode && !selectedDiscount) return notify('Choose a saved code. You can add one under Marketing → Discount Codes.');
+    if (selectedDiscount && !selectedDiscount.active) return notify('Activate this discount code before publishing the promotion.');
     if (!promotionForm.ends_at) return notify('Choose when the promotion ends.');
     if (!promotionForm.popup_enabled && !promotionForm.banner_enabled) return notify('Turn on the popup, the banner, or both.');
     if (promotionForm.popup_enabled && promotionForm.popup_pages.length === 0) return notify('Choose at least one page for the popup.');
@@ -3289,16 +3289,16 @@ function App() {
 
     const payload = {
       name: promotionForm.name.trim(),
-      coupon_code: couponCode,
-      discount_code_id: selectedDiscount.id,
+      coupon_code: couponCode || null,
+      discount_code_id: selectedDiscount?.id || null,
       badge_text: promotionForm.badge_text.trim() || 'SPECIAL OFFER',
-      offer_value: promotionForm.offer_value.trim() || 'Offer',
+      offer_value: promotionForm.offer_value.trim(),
       offer_suffix: promotionForm.offer_suffix.trim(),
       popup_kicker: promotionForm.popup_kicker.trim() || 'Limited-Time Special',
       popup_title: promotionForm.popup_title.trim() || promotionForm.name.trim(),
-      popup_body: promotionForm.popup_body.trim() || 'Use the coupon code at checkout.',
+      popup_body: promotionForm.popup_body.trim() || promotionForm.name.trim(),
       banner_title: promotionForm.banner_title.trim() || promotionForm.name.trim(),
-      banner_body: promotionForm.banner_body.trim() || 'Use code',
+      banner_body: promotionForm.banner_body.trim(),
       cta_label: promotionForm.cta_label.trim() || 'Choose Your Car',
       cta_url: promotionForm.cta_url.trim() || 'cars-2.html',
       fine_print: promotionForm.fine_print.trim() || null,
@@ -8266,7 +8266,7 @@ function SettingsTab({
           {sitePromotions.map((promotion) => <div className="data-row settings-row promotion-row" key={promotion.id}>
             <div>
               <strong>{promotion.name}</strong>
-              <span>{promotion.coupon_code} • {promotionPlacementLabel(promotion)}</span>
+              <span>{promotion.coupon_code && promotion.coupon_code + ' • '}{promotionPlacementLabel(promotion)}</span>
               <small>{promotionScheduleLabel(promotion)}</small>
             </div>
             <div className="row-actions">
@@ -8284,10 +8284,10 @@ function SettingsTab({
             <h4>Campaign and coupon</h4>
             <div className="form-row">
               <label><span>Campaign name (admin only)</span><input required maxLength="80" placeholder="Labor Day Special" value={promotionForm.name} onChange={(event) => updatePromotion('name', limitText(event.target.value, 80))} /></label>
-              <label><span>Saved discount code</span><select required value={promotionForm.coupon_code} onChange={(event) => {
+              <label><span>Saved discount code (optional)</span><select value={promotionForm.coupon_code} onChange={(event) => {
                 const code = discountCodes.find((item) => item.code === event.target.value);
                 setPromotionForm(current => selectPromotionCoupon(current, code));
-              }}><option value="">Choose a code</option>{discountCodes.map((code) => <option value={code.code} disabled={!code.active} key={code.id}>{code.code} — {discountLabel(code)}{code.active ? '' : ' (paused)'}</option>)}</select></label>
+              }}><option value="">No discount code</option>{discountCodes.map((code) => <option value={code.code} disabled={!code.active} key={code.id}>{code.code} — {discountLabel(code)}{code.active ? '' : ' (paused)'}</option>)}</select></label>
             </div>
             {promotionForm.coupon_code && <button type="button" className="secondary-btn promotion-copy-code" onClick={() => copyDiscountCode(promotionForm.coupon_code)}><Copy size={15}/> Copy code for banner or popup</button>}
             <div className="form-row promotion-three-column">
@@ -8309,7 +8309,7 @@ function SettingsTab({
               </div>
               <label><span>Small heading</span><input disabled={!promotionForm.popup_enabled} maxLength="60" value={promotionForm.popup_kicker} onChange={(event) => updatePromotion('popup_kicker', limitText(event.target.value, 60))} /></label>
               <label><span>Popup headline</span><input disabled={!promotionForm.popup_enabled} required={promotionForm.popup_enabled} maxLength="120" placeholder="Your holiday ride just got better." value={promotionForm.popup_title} onChange={(event) => updatePromotion('popup_title', limitText(event.target.value, 120))} /></label>
-              <label><span>Popup message</span><textarea disabled={!promotionForm.popup_enabled} required={promotionForm.popup_enabled} maxLength="280" placeholder="Book before the deadline and use this code at checkout." value={promotionForm.popup_body} onChange={(event) => updatePromotion('popup_body', limitText(event.target.value, 280))} /></label>
+              <label><span>Popup message</span><textarea disabled={!promotionForm.popup_enabled} required={promotionForm.popup_enabled} maxLength="280" placeholder="Describe the offer." value={promotionForm.popup_body} onChange={(event) => updatePromotion('popup_body', limitText(event.target.value, 280))} /></label>
               <fieldset className="promotion-page-picker" disabled={!promotionForm.popup_enabled}>
                 <legend>Put popup on</legend>
                 {SITE_PAGE_OPTIONS.map((page) => <label className="checkbox-pill" key={`popup-${page.value}`}><input type="checkbox" checked={promotionForm.popup_pages.includes(page.value)} onChange={(event) => togglePromotionPage('popup', page.value, event.target.checked)} /> {page.label}</label>)}
@@ -8322,7 +8322,7 @@ function SettingsTab({
                 <label className="checkbox-pill"><input type="checkbox" checked={promotionForm.banner_enabled} onChange={(event) => updatePromotion('banner_enabled', event.target.checked)} /> Show banner</label>
               </div>
               <label><span>Banner headline</span><input disabled={!promotionForm.banner_enabled} required={promotionForm.banner_enabled} maxLength="120" placeholder="Holiday special ends Monday at midnight" value={promotionForm.banner_title} onChange={(event) => updatePromotion('banner_title', limitText(event.target.value, 120))} /></label>
-              <label><span>Banner supporting text</span><input disabled={!promotionForm.banner_enabled} maxLength="120" placeholder="Use code" value={promotionForm.banner_body} onChange={(event) => updatePromotion('banner_body', limitText(event.target.value, 120))} /></label>
+              <label><span>Banner supporting text</span><input disabled={!promotionForm.banner_enabled} maxLength="120" placeholder="Optional details" value={promotionForm.banner_body} onChange={(event) => updatePromotion('banner_body', limitText(event.target.value, 120))} /></label>
               <fieldset className="promotion-page-picker" disabled={!promotionForm.banner_enabled}>
                 <legend>Put banner on</legend>
                 {SITE_PAGE_OPTIONS.map((page) => <label className="checkbox-pill" key={`banner-${page.value}`}><input type="checkbox" checked={promotionForm.banner_pages.includes(page.value)} onChange={(event) => togglePromotionPage('banner', page.value, event.target.checked)} /> {page.label}</label>)}
@@ -9446,7 +9446,7 @@ function RentalPaymentDeadlineModal({ rental, onCancel, onConfirm }) {
           <span><strong>Current deadline</strong>{rental.payment_due_at ? formatEasternDateTime(rental.payment_due_at) : 'No deadline recorded'}</span>
           <span><strong>Created through</strong>{rental.booking_source === 'admin_manual' ? 'Admin booking' : 'Customer booking'}</span>
         </div>
-        <p className="deadline-policy-note"><Clock size={17}/><span>This changes only this unpaid reservation. The normal defaults remain <strong>25 minutes for customer bookings</strong> and <strong>one hour for admin-created bookings</strong>.</span></p>
+        <p className="deadline-policy-note"><Clock size={17}/><span>This changes only this unpaid reservation. The default payment deadline is <strong>one hour</strong> for customer and admin-created bookings.</span></p>
         <div className="deadline-quick-actions" role="group" aria-label="Quick deadline choices">
           <button type="button" onClick={() => chooseQuickDeadline('hour')}>1 hour</button>
           <button type="button" onClick={() => chooseQuickDeadline('tomorrow')}>Tomorrow at 9 AM</button>
@@ -10342,7 +10342,16 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
         <button type="button" className="emergency-exception-action" disabled={busy} onClick={onBypass}><AlertTriangle size={15}/> Bypass only {label}</button>
       </div>}
       {emailStatus && <p role="status">{emailStatus}</p>}
-      <div className="modal-actions"><button type="button" onClick={onCancel} disabled={busy}>{alreadySigned ? 'Close' : 'Cancel'}</button>{!paperMode && <>{alreadySigned && <button type="button" className="secondary-btn" disabled={busy} onClick={emailAgreement}><Mail size={15}/>{busy ? 'Sending…' : 'Email Agreement'}</button>}{alreadySigned && <button type="button" className="secondary-btn" disabled={busy} onClick={() => downloadAgreement(rental)}><FileSignature size={15}/> Download Agreement</button>}</>}{!paperMode && !alreadySigned && <button type="submit" className="approve" disabled={busy || (scope === 'agreement' && (!agreementReviewed || !agreementChecked || signatureName.trim().length < 2 || !signatureImage))}>{busy ? 'Saving…' : scope === 'agreement' ? 'Save Signed Agreement' : `Mark ${label} Complete`}</button>}</div></StepContent>}
+      <div className="modal-actions"><button type="button" onClick={onCancel} disabled={busy}>{alreadySigned ? 'Close' : 'Cancel'}</button>{scope === 'agreement' && !alreadySigned && <button type="button" className="secondary-btn" disabled={busy} onClick={() => {
+        const preview = window.open('', '_blank');
+        if (!preview) { setError('Allow pop-ups to print the agreement.'); return; }
+        preview.opener = null;
+        preview.document.open();
+        preview.document.write(unsignedPaperAgreement(displayedAgreement));
+        preview.document.close();
+        preview.focus();
+        preview.print();
+      }}>Print Agreement</button>}{!paperMode && <>{alreadySigned && <button type="button" className="secondary-btn" disabled={busy} onClick={emailAgreement}><Mail size={15}/>{busy ? 'Sending…' : 'Email Agreement'}</button>}{alreadySigned && <button type="button" className="secondary-btn" disabled={busy} onClick={() => downloadAgreement(rental)}><FileSignature size={15}/> Download Agreement</button>}</>}{!paperMode && !alreadySigned && <button type="submit" className="approve" disabled={busy || (scope === 'agreement' && (!agreementReviewed || !agreementChecked || signatureName.trim().length < 2 || !signatureImage))}>{busy ? 'Saving…' : scope === 'agreement' ? 'Save Signed Agreement' : `Mark ${label} Complete`}</button>}</div></StepContent>}
     </form>
   </div>, globalThis.document.body);
 }
@@ -13781,6 +13790,7 @@ function selectPromotionCoupon(current, code) {
     popup_title: current.popup_title || 'Save on your rental',
     popup_body: current.popup_body || 'Use the code below at checkout to save on your rental subtotal.',
     banner_title: current.banner_title || 'Rental special',
+    banner_body: current.banner_body || 'Use code',
   };
 }
 function discountLabel(code) {

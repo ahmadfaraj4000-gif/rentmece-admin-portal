@@ -29,7 +29,7 @@ const printStyles = `@page{size:letter;margin:.62in .72in .65in;@bottom-right{co
 body{margin:0;background:#edf1ee}.rm-agreement{margin:20px auto}
 @media print{body{background:white}.rm-agreement{padding:0;margin:0;max-width:none;font-size:10.5pt}.rm-agreement h3{font-size:12pt}.rm-agreement dd{font-size:10.5pt}.rm-agreement dl{grid-template-columns:repeat(2,minmax(0,1fr))}.rm-agreement dl div{padding:4pt 0}.rm-agreement .rm-title{font-size:24pt}}`;
 
-export function agreementMarkup(snapshot, signedAt) {
+export function agreementMarkup(snapshot, signedAt, paper = false) {
   const source = String(snapshot || '');
   const extensionText = source.startsWith('APPROVED EXTENSION ADDENDUM\n') ? source.slice(0, source.indexOf('\n\n')) : '';
   const original = extensionText ? source.slice(extensionText.length + 2) : source;
@@ -53,6 +53,7 @@ export function agreementMarkup(snapshot, signedAt) {
     const match = /^([^:]{1,80}):(?:\s+(.*)|$)/.exec(line);
     if (!match) { flush(); groups.push('<p>'+escape(line)+'</p>'); continue; }
     const [,key,value = ''] = match;
+    if (paper && ['Signed Snapshot Generated','Signature Entry Method','Typed Signature'].includes(key)) continue;
     fields.set(key,value);
     if (key === 'Typed Signature') { signer = value; continue; }
     const cell=(value.length > 85 ? '<div class="rm-wide"><dt>' : '<div><dt>')+escape(key)+'</dt><dd>'+escape(value)+'</dd></div>';
@@ -75,8 +76,8 @@ export function agreementMarkup(snapshot, signedAt) {
     const [key] = line.split(':');
     const blank = /^[^:]+:\s*\$?_+[\s\S]*$/.test(line) && !line.replace(/^[^:]+:/,'').replace(/(?:Time|Date|License #):/g,'').replace(/[_\s$]/g,'');
     if (blank && ((addendum && fields.has(duplicateFields[key])) ||
-        (details.length && heading === 'SIGNATURES' && source.includes('Company Representative: ____________________ Date:')) ||
-        (details.length && heading === 'ACKNOWLEDGMENT' && key === 'Renter Signature'))) {
+        (!paper && details.length && heading === 'SIGNATURES' && source.includes('Company Representative: ____________________ Date:')) ||
+        (!paper && details.length && heading === 'ACKNOWLEDGMENT' && key === 'Renter Signature'))) {
       removedFields=true;
       continue;
     }
@@ -84,11 +85,15 @@ export function agreementMarkup(snapshot, signedAt) {
   }
   section();
   const signed = signer && signer !== 'Pending';
-  const signatureBlock = signed || signature || signedAt ? '<section class="rm-signature"><h3>Renter signature</h3>'+
+  const signatureBlock = !paper && (signed || signature || signedAt) ? '<section class="rm-signature"><h3>Renter signature</h3>'+
     (signature ? '<img src="'+escape(signature)+'" alt="Electronic renter signature">' : '')+
     (signed ? '<p>'+escape(signer)+'</p>' : '')+(signedAt ? '<p>Signed '+escape(signedAt)+'</p>' : '')+'</section>' : '';
   return '<style>'+styles+'</style><article class="rm-agreement"><header class="rm-head"><img class="rm-logo" src="'+agreementLogo+'" alt="Rent Me CT"><h2 class="rm-title">Master Vehicle Rental Agreement</h2></header>'+
     extension+(groups.length ? (extensionText ? '<h3>Originally signed rental details</h3>' : '<h3>Rental details</h3>')+groups.join('') : '')+terms.join('')+signatureBlock+(record.length ? '<h3>Agreement record</h3><dl>'+record.join('')+'</dl>' : '')+'</article>';
+}
+
+export function unsignedPaperAgreement(snapshot) {
+  return '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Rental Agreement for Signature</title><style>'+printStyles+'</style></head><body>'+agreementMarkup(snapshot, null, true)+'</body></html>';
 }
 
 export function agreementCopy(rental) {
